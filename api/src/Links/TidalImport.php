@@ -13,6 +13,11 @@ use Throwable;
 /** Bounded TIDAL enrichment of stored releases. Never collects music or scores it. */
 final class TidalImport
 {
+    /** MusicBrainz busy (503): seconds before the one extra try of the same release. */
+    private const BUSY_RETRY_SECONDS = 2;
+    /** Releases in a row answered busy twice before the whole TIDAL step pauses as for other service errors. */
+    private const BUSY_BEFORE_PAUSE = 3;
+
     public function __construct(private readonly PDO $db, private readonly MusicBrainzClient $mb)
     {
     }
@@ -53,7 +58,17 @@ final class TidalImport
                 }
                 $unchanged = $row['identity_hash'] === null || $row['identity_hash'] === TidalMatch::identityHash($row, $row['tidal_credits']);
                 $maxAge = $row['first_checked_at'] === null && $unchanged ? 86_400 : 0;
-                $response = $this->mb->releaseEditions($row['id'], $maxAge);
+                try {
+                    $response = $this->mb->releaseEditions($row['id'], $maxAge);
+                } catch (MusicBrainzException $e) {
+                    // MusicBrainz is busy ("wait"): one more try a few seconds later -
+                    // if this call has time for it (else it counts as busy twice).
+                    if ($e->httpStatus !== 503 || hrtime(true) + (self::BUSY_RETRY_SECONDS + 6) * 1_000_000_000 > $deadline) {
+                        throw $e;
+                    }
+                    sleep(self::BUSY_RETRY_SECONDS);
+                    $response = $this->mb->releaseEditions($row['id'], $maxAge);
+                }
                 $match = TidalMatch::assess($row, $row['tidal_credits'] ?: [['mbid' => $row['artist_mbid']]], $response);
             } catch (Throwable $e) {
                 $http = $e instanceof MusicBrainzException ? $e->httpStatus : 0;
@@ -62,7 +77,12 @@ final class TidalImport
                     : ($http === 200 ? 'invalid_response' : ($e instanceof MusicBrainzException ? 'request_failed' : 'unexpected_error'));
                 $match = ['status' => 'error', 'error' => $code];
                 $errors[] = ['release_id' => $row['id'], 'code' => $code];
-                if ($http === 429 || $http >= 500) {
+                // In a row across calls (a successful lookup resets it): see busyFailure().
+                $busy = $http === 503 && $store->busyFailure() < self::BUSY_BEFORE_PAUSE;
+                if ($busy) {
+                    // Busy twice: this release follows the error rule; the others go on.
+                    $match['retry_after'] = TidalLinkStore::ERROR_RETRY_DAYS * 86_400;
+                } elseif ($http === 429 || $http >= 500) {
                     $pause = $store->pause($clock(), $e->retryAfterSeconds);
                     // Yield this release beyond the service pause, so a repeatedly
                     // failing item cannot monopolize other due retries either.
