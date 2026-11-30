@@ -1,0 +1,38 @@
+# Temporary measurement: how often MusicBrainz answers "wait" (503) to the
+# TIDAL check's lookups from a GitHub runner, to compare with the server.
+# Read-only; no secrets. Runs once tonight at the import's TIDAL time and can
+# be started by hand. To be removed after the comparison.
+name: MusicBrainz rate check
+
+on:
+  schedule:
+    - cron: '40 3 * * *'   # 04:40 Danish time, when the night's import does its TIDAL lookups
+  workflow_dispatch:
+    inputs:
+      count:
+        description: 'Number of lookups'
+        default: '60'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: api
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: curl
+          coverage: none
+
+      - name: Measure MusicBrainz answers
+        env:
+          COUNT: ${{ inputs.count || '60' }}
+        run: php api/bin/mb-rate-check.php --count="$COUNT"
