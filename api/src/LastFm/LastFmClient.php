@@ -20,6 +20,8 @@ final class LastFmClient
     /** Last.fm asks for a reasonable pace; we stay at ~4 requests per second. */
     private const MIN_INTERVAL = 0.25;
     private float $lastRequestAt = 0.0;
+    /** For the import log: calls sent. */
+    private int $calls = 0;
 
     /**
      * @param \Closure(string): array{int, ?string, string}|null $transport  replaces the HTTP
@@ -211,6 +213,12 @@ final class LastFmClient
         return trim((string) preg_replace('/\s+/', ' ', $text));
     }
 
+    /** Calls sent since this client was made (import log). */
+    public function calls(): int
+    {
+        return $this->calls;
+    }
+
     /**
      * Calls a read-only (unsigned) API method and returns the decoded JSON.
      *
@@ -221,6 +229,7 @@ final class LastFmClient
         $url = self::ENDPOINT . '?' . http_build_query(
             ['method' => $method] + $params + ['api_key' => $this->apiKey, 'format' => 'json']
         );
+        $this->calls++;
 
         if ($this->transport !== null) {
             [$status, $body, $curlError] = ($this->transport)($url);

@@ -24,6 +24,9 @@ final class MusicBrainzClient
 
     private float $lastRequestAt = 0.0;
 
+    /** For the import log: requests sent, "wait" answers (503/429) and seconds spent backing off. */
+    private array $counters = ['requests' => 0, 'busy' => 0, 'wait_seconds' => 0.0];
+
     /**
      * @param int $maxAttempts  tries per request when rate limited (backoff 3, 6, 9 ... s);
      *                          keep it low under a strict time limit (server import)
@@ -229,16 +232,19 @@ final class MusicBrainzClient
         for ($attempt = 1; $attempt <= $this->maxAttempts; $attempt++) {
             $this->throttle();
             $response = $this->request($url);
+            $this->counters['requests']++;
             [$status, $body, $error] = $response;
             $retryAfter = $response[3] ?? 0;
 
             if ($status === 503 || $status === 429) {
+                $this->counters['busy']++;
                 if ($attempt < $this->maxAttempts) {
                     // Do not extend a bounded server request to wait for a long Retry-After.
                     if ($retryAfter > $attempt * 3) {
                         throw new MusicBrainzException("MusicBrainz returned HTTP $status for $path", $status, $retryAfter);
                     }
                     usleep($attempt * 3_000_000); // rate limited - back off (3, 6, 9 ... s)
+                    $this->counters['wait_seconds'] += $attempt * 3;
                 }
                 continue;
             }
@@ -287,6 +293,12 @@ final class MusicBrainzClient
         $body = curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         return [$status, $body === false ? null : (string) $body, curl_error($ch), $retryAfter];
+    }
+
+    /** @return array{requests: int, busy: int, wait_seconds: float} since this client was made */
+    public function counters(): array
+    {
+        return $this->counters;
     }
 
     private function throttle(): void

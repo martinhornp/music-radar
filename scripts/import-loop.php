@@ -115,6 +115,13 @@ $musicDone = false;                                    // collecting + feed comp
 $tidalChecked = ['new' => 0, 'retries' => 0];          // TIDAL lookups during this run
 $tidalResults = ['verified' => 0, 'missing' => 0, 'ambiguous' => 0, 'error' => 0];
 $tidalQueue = null;                                    // left to check after the last call
+// Where the time went: per part of the work (from the server), TIDAL, and the
+// pauses this loop makes between calls (normal pause vs. TIDAL waiting for MusicBrainz).
+$runStart = microtime(true);
+$activity = [];
+$tidalTime = ['seconds' => 0.0, 'checked' => 0, 'mb_requests' => 0, 'mb_busy' => 0, 'mb_wait_seconds' => 0.0];
+$slept = ['pause' => 0.0, 'tidal_wait' => 0.0];
+$serverSeconds = 0.0;
 // Per service: work that succeeded vs failed during this run.
 $service = ['MusicBrainz' => ['ok' => 0, 'failed' => 0], 'Last.fm' => ['ok' => 0, 'failed' => 0]];
 for ($i = 1; $i <= $maxCalls && time() < $deadline; $i++) {
@@ -138,6 +145,19 @@ for ($i = 1; $i <= $maxCalls && time() < $deadline; $i++) {
     $line(sprintf('call %d: %s %.1fs %s%s', $i, $r['status'], $r['seconds'] ?? 0, $stages,
         $feed ? ' | feed: ' . (($feed['published'] ?? false) ? "published run {$feed['run_id']} ({$feed['recommended']} + {$feed['wildcards']}, {$feed['reason']})" : $feed['reason']) : ''));
     $musicDone = $musicDone || ($r['music_done'] ?? false);
+    $serverSeconds += (float) ($r['seconds'] ?? 0);
+    foreach ($r['activity'] ?? [] as $name => $a) {
+        foreach ($a as $k => $v) {
+            $activity[$name][$k] = ($activity[$name][$k] ?? 0) + $v;
+        }
+    }
+    if (is_array($r['tidal'] ?? null) && isset($r['tidal']['seconds'])) {
+        $tidalTime['seconds'] += $r['tidal']['seconds'];
+        $tidalTime['checked'] += $r['tidal']['checked'] ?? 0;
+        foreach (['mb_requests', 'mb_busy', 'mb_wait_seconds'] as $k) {
+            $tidalTime[$k] += $r['tidal'][$k] ?? 0;
+        }
+    }
     if (is_array($r['tidal'] ?? null)) {
         $tidalStatus = $r['tidal']['status'] ?? 'idle';
         $tidalDeferred = $r['tidal']['deferred'] ?? false;
@@ -211,7 +231,10 @@ for ($i = 1; $i <= $maxCalls && time() < $deadline; $i++) {
         break;
     }
     // Persisted service backoff also applies across PHP calls and workflow restarts.
-    usleep((int) (max($pause, min(60, $r['tidal']['retry_after'] ?? 0)) * 1_000_000));
+    $wait = max($pause, min(60, $r['tidal']['retry_after'] ?? 0));
+    $slept['pause'] += $pause;
+    $slept['tidal_wait'] += $wait - $pause;
+    usleep((int) ($wait * 1_000_000));
 }
 
 // A service that failed for everything it was asked is a problem, even if
@@ -315,6 +338,48 @@ if (is_array($s)) {
 } elseif (!$tidalOnly) {
     $summary[] = "- Status not available (HTTP $status)";
 }
+// Where the time went: one line per part of the work.
+$min = static fn (float $s) => sprintf('%.1f min', $s / 60);
+$labels = [
+    'days' => ['New albums per day (MusicBrainz search)', 'days'],
+    'editions' => ['Deluxe search (MusicBrainz, digital releases)', 'days'],
+    'moved' => ['Check of releases that moved date', ''],
+    'known' => ['Your artists (known)', 'artists'],
+    'credits' => ['Collaboration credits', ''],
+    'artists' => ['Artist details (MusicBrainz)', ''],
+    'prescore' => ['Pre-score', ''],
+    'lastfm' => ['Last.fm details', ''],
+    'similar' => ['Last.fm similar artists', ''],
+    'feed' => ['Calculating the recommendations', ''],
+];
+$total = microtime(true) - $runStart;
+$summary[] = '- Where the time went (' . $min($total) . ' in all):';
+$busyWait = 0.0;
+foreach ($labels as $name => [$label, $unit]) {
+    $a = $activity[$name] ?? null;
+    if ($a === null || ($a['seconds'] ?? 0) < 0.05) {
+        continue;
+    }
+    $parts = [];
+    if ($unit !== '' && ($a['items'] ?? 0) > 0) {
+        $parts[] = $a['items'] . " $unit";
+    }
+    if (($a['mb_requests'] ?? 0) > 0) {
+        $parts[] = $a['mb_requests'] . ' MusicBrainz requests' . (($a['mb_busy'] ?? 0) > 0 ? " ({$a['mb_busy']} \"wait\")" : '');
+    }
+    if (($a['lastfm_calls'] ?? 0) > 0) {
+        $parts[] = $a['lastfm_calls'] . ' Last.fm calls';
+    }
+    $busyWait += $a['mb_wait_seconds'] ?? 0;
+    $summary[] = sprintf('  - %s: %s%s', $label, $min($a['seconds']), $parts ? ' - ' . implode(', ', $parts) : '');
+}
+if ($tidalTime['seconds'] > 0 || $slept['tidal_wait'] > 0) {
+    $summary[] = sprintf('  - TIDAL links: %s work + %s paused because MusicBrainz said "wait" - %d releases, %d MusicBrainz requests (%d "wait")',
+        $min($tidalTime['seconds']), $min($slept['tidal_wait']), $tidalTime['checked'], $tidalTime['mb_requests'], $tidalTime['mb_busy']);
+}
+$summary[] = sprintf('  - Normal pause between calls: %s', $min($slept['pause']));
+$summary[] = sprintf('  - Network and other: %s', $min(max(0, $total - $serverSeconds - $slept['pause'] - $slept['tidal_wait'])));
+$summary[] = sprintf('  - Of the work above, backing off after MusicBrainz "wait": %s', $min($busyWait + $tidalTime['mb_wait_seconds']));
 $text = implode("\n", $summary) . "\n";
 echo "\n$text";
 if ($file = getenv('GITHUB_STEP_SUMMARY')) {

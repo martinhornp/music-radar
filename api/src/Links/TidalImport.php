@@ -24,6 +24,7 @@ final class TidalImport
             TidalLinkStore::validateFrom($from, $now);
         }
         $started = hrtime(true);
+        $mbBefore = $this->mb->counters();
         $deadline = $started + (int) (max(0, $budgetSeconds) * 1_000_000_000);
         $base = new DateTimeImmutable($now);
         $clock = static fn () => $base->modify('+' . (int) ((hrtime(true) - $started) / 1_000_000_000) . ' seconds')->format(DATE_ATOM);
@@ -84,7 +85,12 @@ final class TidalImport
         $next = $store->due($clock(), true, $from, $recheck);
         $reserved = $next !== null && $store->due($clock(), from: $from, recheck: $recheck) === null
             ? max(0, strtotime($next['reserved_until'] ?? $now) - strtotime($clock())) : 0;
+        $mbNow = $this->mb->counters();
         $result = ['pending' => $next !== null, 'retry_after' => max($pause, $reserved),
+            // For the import log: this call's TIDAL work time and MusicBrainz requests.
+            'seconds' => round((hrtime(true) - $started) / 1_000_000_000, 1),
+            'mb_requests' => $mbNow['requests'] - $mbBefore['requests'], 'mb_busy' => $mbNow['busy'] - $mbBefore['busy'],
+            'mb_wait_seconds' => $mbNow['wait_seconds'] - $mbBefore['wait_seconds'],
             'checked' => $checked, 'status' => $pause > 0 ? 'backoff' : $status,
             'errors' => $errors, 'ambiguous' => $ambiguous,
             // For the log: what this call did and what is left now.

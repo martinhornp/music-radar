@@ -148,6 +148,8 @@ final class ImportRunner
                 'music_done' => $musicDone,
                 'today' => $today,
                 'stages' => $stages,
+                // Where this call's time went (MusicBrainz/Last.fm requests per part of the work).
+                'activity' => array_map(static fn ($a) => array_map(static fn ($v) => is_float($v) ? round($v, 1) : $v, $a), $pipeline->activity()),
                 'feed' => $feedInfo,
                 'tidal' => $tidal,
                 'errors' => $errors,

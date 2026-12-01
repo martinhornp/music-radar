@@ -49,6 +49,8 @@ final class DiscoveryPipeline
     private $log;
     private readonly ArtistInterest $interest;
     private array $stats = [];
+    /** @var array<string, array<string, int|float>> see activity() */
+    private array $activity = [];
 
     public function __construct(
         private readonly DiscoveryStore $store,
@@ -87,7 +89,11 @@ final class DiscoveryPipeline
                 continue;
             }
             $ts = microtime(true);
-            $result = $this->{'stage' . ucfirst($stage)}($from, $today);
+            $result = $stage === 'collect' ? $this->stageCollect($from, $today) // measured per part inside
+                : $this->measure($stage, fn () => $this->{'stage' . ucfirst($stage)}($from, $today));
+            if ($stage === 'known') {
+                $this->addItems('known', (int) ($result['checked_artists'] ?? 0));
+            }
             $this->stats['stages'][$stage] = $result + ['seconds' => round(microtime(true) - $ts, 1), 'complete' => !$this->outOfTime()];
         }
 
@@ -109,9 +115,47 @@ final class DiscoveryPipeline
     {
         $this->now ??= date(DATE_ATOM);
         $ts = microtime(true);
-        $final = $this->stageFinal($this->windowStart($today), $today);
+        $final = $this->measure('feed', fn () => $this->stageFinal($this->windowStart($today), $today));
         $final['stats']['seconds'] = round(microtime(true) - $ts, 1);
         return $final;
+    }
+
+    /**
+     * Where this call's time went, for the import log: per part of the work
+     * (days, editions, moved, known, credits, artists, prescore, lastfm,
+     * similar, feed) its seconds, MusicBrainz requests, "wait" answers and
+     * seconds backed off for them, Last.fm calls and items handled.
+     *
+     * @return array<string, array<string, int|float>>
+     */
+    public function activity(): array
+    {
+        return $this->activity;
+    }
+
+    /** Runs one part of the work and adds its time and requests to activity(). */
+    private function measure(string $name, callable $work): mixed
+    {
+        $mb = $this->mb->counters();
+        $lastfm = $this->lastfm->calls();
+        $t = microtime(true);
+        try {
+            return $work();
+        } finally {
+            $now = $this->mb->counters();
+            $a = $this->activity[$name] ?? ['items' => 0, 'seconds' => 0.0, 'mb_requests' => 0, 'mb_busy' => 0, 'mb_wait_seconds' => 0.0, 'lastfm_calls' => 0];
+            $a['seconds'] += microtime(true) - $t;
+            $a['mb_requests'] += $now['requests'] - $mb['requests'];
+            $a['mb_busy'] += $now['busy'] - $mb['busy'];
+            $a['mb_wait_seconds'] += $now['wait_seconds'] - $mb['wait_seconds'];
+            $a['lastfm_calls'] += $this->lastfm->calls() - $lastfm;
+            $this->activity[$name] = $a;
+        }
+    }
+
+    private function addItems(string $name, int $n): void
+    {
+        $this->activity[$name]['items'] = ($this->activity[$name]['items'] ?? 0) + $n;
     }
 
     private function windowStart(string $today): string
@@ -160,7 +204,10 @@ final class DiscoveryPipeline
                 $errors = [];
                 // Stop between MusicBrainz requests when the time is up: an unfinished
                 // day is collected again next call (pages already read come from the cache).
-                $read = $finder->readSlice($d, $type, $hours * 3600, $errors, fn () => $this->outOfTime());
+                $read = $this->measure('days', function () use ($finder, $d, $type, $hours, &$errors) {
+                    return $finder->readSlice($d, $type, $hours * 3600, $errors, fn () => $this->outOfTime());
+                });
+                $this->addItems('days', 1);
                 if ($read['interrupted']) {
                     $count['interrupted'] = ($count['interrupted'] ?? 0) + 1;
                     return $count;
@@ -181,7 +228,9 @@ final class DiscoveryPipeline
                 });
                 // Stored releases of this day that MusicBrainz no longer lists here
                 // (postponed or corrected date) - only from a complete read.
-                if ($errors === [] && $read['over_limit'] === 0 && !$this->recheckMissing($d, $type, $read, $hours * 3600, $count, $errors)) {
+                if ($errors === [] && $read['over_limit'] === 0 && !$this->measure('moved', function () use ($d, $type, $read, $hours, &$count, &$errors) {
+                    return $this->recheckMissing($d, $type, $read, $hours * 3600, $count, $errors);
+                })) {
                     $count['interrupted'] = ($count['interrupted'] ?? 0) + 1;
                     return $count;
                 }
@@ -225,7 +274,10 @@ final class DiscoveryPipeline
                 }
                 $errors = [];
                 $known = array_fill_keys(array_column($this->store->releasesOn($d, $type === 'ep' ? 'EP' : 'Album'), 'id'), true);
-                $editions = $finder->readEditions($d, $type, $known, $hours * 3600, $errors, fn () => $this->outOfTime());
+                $editions = $this->measure('editions', function () use ($finder, $d, $type, $known, $hours, &$errors) {
+                    return $finder->readEditions($d, $type, $known, $hours * 3600, $errors, fn () => $this->outOfTime());
+                });
+                $this->addItems('editions', 1);
                 if ($editions === null) {
                     $count['interrupted'] = ($count['interrupted'] ?? 0) + 1;
                     return $count;
