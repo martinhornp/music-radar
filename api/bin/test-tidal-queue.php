@@ -113,7 +113,7 @@ check('short batches are bounded and leave remaining work resumable', $batch['ch
 check('MusicBrainz requests remain separated by at least 1.1 seconds', min([$times[1]-$times[0], $times[2]-$times[1], $times[3]-$times[2]]) >= 1.09);
 $down = new MusicBrainzClient(maxAttempts: 1, transport: static fn () => [503, '', '']);
 $error = (new TidalImport($db, $down))->step($now, 18);
-check('a service outage records an error separately from missing links', $error['checked'] === 1 && $error['status'] === 'error'
+check('a service outage records an error separately from missing links', $error['checked'] === 1 && $error['status'] === 'backoff'
     && $error['errors'][0]['code'] === 'http_503');
 $add(700, '2026-11-01', $now);
 $store->sync($now);
@@ -170,7 +170,7 @@ foreach (['http_404', 'network', 'invalid_json', 'exception'] as $failure) {
         && !str_contains(json_encode($result), 'private diagnostic'));
 }
 
-foreach ([429, 500] as $http) {
+foreach ([429, 503, 500] as $http) {
     [$db, $store] = $fixture();
     $calls = 0;
     $mb = new MusicBrainzClient(maxAttempts: 1, transport: static function ($url) use (&$calls, $http, $answer): array {
@@ -247,26 +247,6 @@ try {
         && $db->query('SELECT first_checked_at FROM tidal_queue ORDER BY release_id')->fetchColumn() === null);
 }
 
-// MusicBrainz busy every time: after three releases in a row (across calls) the step pauses.
-[$db, $store] = $fixture(4);
-$allBusy = new MusicBrainzClient(maxAttempts: 1, transport: static fn () => [503, '', '']);
-$busyCalls = [];
-for ($i = 0; $i < 3 && ($busyCalls === [] || end($busyCalls)['status'] !== 'backoff'); $i++) {
-    $busyCalls[] = (new TidalImport($db, $allBusy))->step($now, 18);
-}
-check('busy every time: three releases in a row get the error rule, then the step pauses (across calls)',
-    array_sum(array_column($busyCalls, 'checked')) === 3 && end($busyCalls)['status'] === 'backoff' && end($busyCalls)['pending']);
-
-// MusicBrainz busy once (503): one more try a few seconds later, no pause for the others.
-[$db, $store] = $fixture();
-$calls = 0;
-$mb = new MusicBrainzClient(maxAttempts: 1, transport: static function ($url) use (&$calls, $answer): array {
-    return ++$calls === 1 ? [503, '', '', 75] : $answer($url);
-});
-$result = (new TidalImport($db, $mb))->step($now, 18);
-check('MusicBrainz busy once: the extra try succeeds and the others go on, no pause', $result['checked'] === 3 && !$result['pending']
-    && $result['errors'] === [] && $calls === 4 && $db->query("SELECT COUNT(*) FROM tidal_links WHERE status='verified'")->fetchColumn() == 3);
-
 [$db, $store] = $fixture();
 $requests = [];
 $poison = new MusicBrainzClient(maxAttempts: 1, transport: static function ($url) use (&$requests, $id, $answer): array {
@@ -279,8 +259,10 @@ foreach ($db->query('SELECT * FROM releases')->fetchAll() as $row) {
     $store->save($row, ['status' => 'missing'], '2026-10-29T12:00:00+01:00');
 }
 $firstFailure = (new TidalImport($db, $poison))->step($now, 18);
-check('a release busy twice gets the error rule and the other due retries go on in the same call', $firstFailure['checked'] === 3
-    && !$firstFailure['pending'] && $requests === [$id(1), $id(1), $id(2), $id(3)]);
+$remaining = (new TidalImport($db, $poison))->step('2026-11-01T12:00:32+01:00', 18);
+check('a repeatedly failing service lookup yields to other due retries after backoff', $firstFailure['checked'] === 1
+    && $firstFailure['pending'] && $remaining['checked'] === 2 && !$remaining['pending']
+    && $requests === [$id(1), $id(2), $id(3)]);
 $secondFailure = (new TidalImport($db, $poison))->step('2026-11-03T12:00:10+01:00', 18);
 check('a repeated service failure stays scheduled without undoing other results', $secondFailure['checked'] === 1
     && !$secondFailure['pending'] && $db->query("SELECT COUNT(*) FROM tidal_links WHERE status='verified'")->fetchColumn() == 2);

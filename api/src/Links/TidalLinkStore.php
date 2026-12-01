@@ -528,18 +528,6 @@ final class TidalLinkStore
         return $seconds;
     }
 
-    /**
-     * A release MusicBrainz answered "busy" twice: one more service failure in a
-     * row, kept across calls (reset by the next successful lookup).
-     *
-     * @return int service failures in a row, this one included
-     */
-    public function busyFailure(): int
-    {
-        $this->db->exec('UPDATE tidal_state SET service_failures=COALESCE(service_failures, 0)+1 WHERE id=1');
-        return (int) $this->db->query('SELECT service_failures FROM tidal_state WHERE id=1')->fetchColumn();
-    }
-
     public function pauseRemaining(string $now): int
     {
         $until = $this->db->query('SELECT paused_until FROM tidal_state WHERE id=1')->fetchColumn();
