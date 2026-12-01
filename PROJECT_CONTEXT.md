@@ -125,6 +125,15 @@ Krav: Node 20+ og Docker Desktop. Arbejdsmaskinen er Windows med PowerShell og G
 - **TIDAL-linkvalg:** `node scripts/test-tidal-link.mjs` kontrollerer Windows-/mobil-URL'er og skjulte knapper uden at åbne apps.
 - **Modelændringer** måles i `api/var/eval/` (git-ignoreret, kun lokalt) med `run.php` mod eval-databaserne (`music_radar_eval_now` m.fl.).
 
+## Næste fokus: importens tidsforbrug (fra 1/12-2026)
+
+Den natlige import rammer loftet på 50 minutter hver nat (ca. 1.650 GitHub Actions-minutter om måneden). Målet er at bryde ned, hvad der tager tid, og optimere på det. Alt er åbent: søge anderledes, færre genforsøg, en anden datakilde osv.
+
+- **Først måle, så ændre:** hvert trin (collect inkl. deluxe-søgning, known, lastfm, similar, TIDAL) skal kunne aflæses i importens resumé med tid og antal opslag, før der ændres noget.
+- **Effekten skal være enkel, logisk og klar for Martin:** forklar hver ændring med ét konkret eksempel og før/efter-tal fra loggen. Ingen ændringer, før han har forstået og godkendt dem.
+- **Det vi ved (30/11-1/12):** MusicBrainz svarer "vent" (503) på ca. 40 % af opslagene, uanset IP (GitHub, one.com, privat). TIDAL-delen når ca. 2–5 plader i minuttet på grund af pauserne, og køen af første tjek vokser (ca. 300). Collect varer ca. 12–15 min., known ca. 7 min. (nu fredag + 48 timer). Ét ekstra forsøg efter "vent" gjorde det værre og er rullet tilbage (4d8b542).
+- **Åbent:** deluxe-søgningen søger hver dag i vinduet igen hver 20./72. time (ca. 15 gange pr. dag); Martin vil først have det gjort synligt og forklaret, før det ændres. Repoet er offentligt; privat igen kræver, at forbruget kommer sikkert under 2.000 min./måned. Midlertidigt måleværktøj (`mb-rate-check`) skal fjernes.
+
 ## Aktuel status (31/10-2026)
 
 - **Senest verificeret før rating-prioritetsdeploy:** kørsel 24, 338 Recommended og 35 Wildcards. Næste import genberegner med rettelsen.
