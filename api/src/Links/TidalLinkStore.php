@@ -522,7 +522,7 @@ final class TidalLinkStore
     public function pause(string $now, int $retryAfter): int
     {
         $failures = (int) $this->db->query('SELECT service_failures FROM tidal_state WHERE id=1')->fetchColumn();
-        $seconds = max($retryAfter, min(900, 30 * (2 ** min(5, $failures))));
+        $seconds = max($retryAfter, min(900, 10 * (2 ** min(7, $failures))));
         $this->db->prepare('UPDATE tidal_state SET paused_until=?, service_failures=? WHERE id=1')
             ->execute([gmdate('Y-m-d\TH:i:s\Z', strtotime($now) + $seconds), $failures + 1]);
         return $seconds;

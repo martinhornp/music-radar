@@ -285,14 +285,14 @@ $store->sync($now);
 check('initial cohort registration resumes completely after interruption', $store->summary()['total'] === 3 && $store->summary()['run_id'] == $run);
 
 [$db, $store] = $fixture(1);
-check('consecutive service failures use bounded exponential backoff', $store->pause($now, 0) === 30
-    && $store->pause($now, 0) === 60 && $store->pause($now, 0) === 120);
+check('consecutive service failures use bounded exponential backoff', $store->pause($now, 0) === 10
+    && $store->pause($now, 0) === 20 && $store->pause($now, 0) === 40);
 for ($n = 0; $n < 10; $n++) {
     $delay = $store->pause($now, 0);
 }
 check('default service backoff caps at fifteen minutes but honors longer server instructions', $delay === 900 && $store->pause($now, 1800) === 1800);
 $store->serviceRecovered();
-check('service recovery resets the persisted failure streak', $store->pauseRemaining($now) === 0 && $store->pause($now, 0) === 30);
+check('service recovery resets the persisted failure streak', $store->pauseRemaining($now) === 0 && $store->pause($now, 0) === 10);
 $store->serviceRecovered();
 $row = $store->due($now);
 $store->save($row, ['status' => 'verified', 'album' => '101', 'edition' => 'edition-1'], $now);

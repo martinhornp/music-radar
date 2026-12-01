@@ -178,7 +178,7 @@ individual failures (including timeouts, 404 and malformed responses) and unsafe
 matches do not stop the next release. Safe error codes are retained in
 `tidal_links.last_error` and the private workflow output, without raw exceptions.
 
-HTTP 429 and 5xx pause TIDAL requests globally: 30 seconds, doubling to at most
+HTTP 429 and 5xx pause TIDAL requests globally: 10 seconds, doubling to at most
 15 minutes for consecutive service failures, or longer when `Retry-After` requires
 it. The pause is persisted in `tidal_state` and honored across PHP calls and
 workflow restarts. A successful response resets the service-failure count. The
