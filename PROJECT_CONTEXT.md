@@ -132,7 +132,7 @@ Den natlige import rammer loftet på 50 minutter hver nat (ca. 1.650 GitHub Acti
 - **Først måle, så ændre:** hvert trin (collect inkl. deluxe-søgning, known, lastfm, similar, TIDAL) skal kunne aflæses i importens resumé med tid og antal opslag, før der ændres noget.
 - **Effekten skal være enkel, logisk og klar for Martin:** forklar hver ændring med ét konkret eksempel og før/efter-tal fra loggen. Ingen ændringer, før han har forstået og godkendt dem.
 - **Det vi ved (30/11-1/12):** MusicBrainz svarer "vent" (503) på ca. 40 % af opslagene, uanset IP (GitHub, one.com, privat). TIDAL-delen når ca. 2–5 plader i minuttet på grund af pauserne, og køen af første tjek vokser (ca. 300). Collect varer ca. 12–15 min., known ca. 7 min. (nu fredag + 48 timer). Ét ekstra forsøg efter "vent" gjorde det værre og er rullet tilbage (4d8b542).
-- **Åbent:** deluxe-søgningen søger hver dag i vinduet igen hver 20./72. time (ca. 15 gange pr. dag); Martin vil først have det gjort synligt og forklaret, før det ændres. Repoet er offentligt; privat igen kræver, at forbruget kommer sikkert under 2.000 min./måned. Midlertidigt måleværktøj (`mb-rate-check`) skal fjernes.
+- **Åbent:** deluxe-søgningen søger hver dag i vinduet igen hver 20./72. time (ca. 15 gange pr. dag); Martin vil først have det gjort synligt og forklaret, før det ændres. Repoet er offentligt; privat igen kræver, at forbruget kommer sikkert under 2.000 min./måned.
 
 ## Aktuel status (31/10-2026)
 
