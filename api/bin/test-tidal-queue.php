@@ -103,13 +103,13 @@ $mb = new MusicBrainzClient(transport: static function () use (&$times): array {
     return [200, '{"release-count":0,"releases":[]}', ''];
 });
 $import = new TidalImport($db, $mb);
-foreach ([600, 601, 602, 603, 604] as $n) {
+foreach ([600, 601, 602, 603, 604, 605, 606, 607, 608] as $n) {
     $add($n, '2026-11-01', $now);
 }
 $zero = $import->step($now, 0);
 check('an exhausted PHP budget registers discoveries but sends no MusicBrainz requests', $zero['checked'] === 0 && $zero['pending'] && $times === []);
 $batch = $import->step($now, 18);
-check('short batches are bounded and leave remaining work resumable', $batch['checked'] === 4 && $batch['pending'] && count($times) === 4);
+check('short batches are bounded and leave remaining work resumable', $batch['checked'] === 8 && $batch['pending'] && count($times) === 8);
 check('MusicBrainz requests remain separated by at least 1.1 seconds', min([$times[1]-$times[0], $times[2]-$times[1], $times[3]-$times[2]]) >= 1.09);
 $down = new MusicBrainzClient(maxAttempts: 1, transport: static fn () => [503, '', '']);
 $error = (new TidalImport($db, $down))->step($now, 18);

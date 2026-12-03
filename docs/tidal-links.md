@@ -155,7 +155,7 @@ is checked. From PowerShell: `scripts/backfill-tidal.ps1 -From 2026-10-01 -Check
 `Links/TidalImport` runs only after the core feed is ready and published, under
 the existing import lock. It registers the queue even if no network budget remains,
 then returns pending work so the workflow can resume in its next short call.
-Each call checks at most four groups and starts another only if at least 6.2
+Each call checks at most eight groups and starts another only if at least 6.2
 seconds remain: a 1.1-second gap plus the production client's five-second timeout
 and a margin. The client also retains its normal MusicBrainz throttle. No parallel
 requests and no daily quota are used. Each group normally requires one browse

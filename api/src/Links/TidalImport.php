@@ -42,8 +42,8 @@ final class TidalImport
         $errors = [];
         $ambiguous = []; // release ids, so the log shows which releases the rules could not decide
         $pause = $store->pauseRemaining($now);
-        // At most four lookups per short PHP call. There is no daily quota.
-        while ($pause === 0 && $checked < 4 && hrtime(true) + 6_200_000_000 < $deadline && ($row = $store->due($clock(), from: $from, recheck: $recheck)) !== null) {
+        // At most eight lookups per short PHP call. There is no daily quota.
+        while ($pause === 0 && $checked < 8 && hrtime(true) + 6_200_000_000 < $deadline && ($row = $store->due($clock(), from: $from, recheck: $recheck)) !== null) {
             $store->reserve($row['id'], $clock());
             try {
                 // Leave space after the core client's last MusicBrainz request.
