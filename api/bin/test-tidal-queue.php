@@ -113,8 +113,12 @@ check('short batches are bounded and leave remaining work resumable', $batch['ch
 check('MusicBrainz requests remain separated by at least 1.1 seconds', min([$times[1]-$times[0], $times[2]-$times[1], $times[3]-$times[2]]) >= 1.09);
 $down = new MusicBrainzClient(maxAttempts: 1, transport: static fn () => [503, '', '']);
 $error = (new TidalImport($db, $down))->step($now, 18);
-check('a service outage records an error separately from missing links', $error['checked'] === 1 && $error['status'] === 'backoff'
-    && $error['errors'][0]['code'] === 'http_503');
+check('MusicBrainz "wait" pauses the service but is no error: the release is tried again next night', $error['checked'] === 1
+    && $error['status'] === 'backoff' && $error['errors'] === [] && $error['results']['busy'] === 1);
+$waited = $db->query("SELECT q.busy_until, l.attempts FROM tidal_queue q LEFT JOIN tidal_links l ON l.release_id=q.release_id
+    WHERE q.busy_until IS NOT NULL")->fetchAll();
+check('a "wait" uses no attempt and defers the release about twenty hours', count($waited) === 1 && $waited[0]['attempts'] === null
+    && abs(strtotime($waited[0]['busy_until']) - (strtotime($now) + 20 * 3600)) <= 60);
 $add(700, '2026-11-01', $now);
 $store->sync($now);
 check('discoveries arriving during an outage are still ahead of failed retries', $store->due($now)['id'] === $id(700));
@@ -178,7 +182,8 @@ foreach ([429, 503, 500] as $http) {
     });
     $result = (new TidalImport($db, $mb))->step($now, 18);
     check("HTTP $http pauses service traffic but leaves remaining work pending", $result['pending'] && $result['checked'] === 1
-        && $result['retry_after'] === 75 && $result['errors'][0]['code'] === 'http_' . $http);
+        && $result['retry_after'] === 75 && ($http === 500 ? $result['errors'][0]['code'] === 'http_500'
+            : $result['errors'] === [] && $result['results']['busy'] === 1));
     $waiting = (new TidalImport($db, $mb))->step('2026-11-01T12:01:00+01:00', 18);
     check("HTTP $http backoff survives a new PHP importer and honors Retry-After", $waiting['pending']
         && $waiting['checked'] === 0 && $waiting['retry_after'] >= 15 && $waiting['retry_after'] <= 17 && $calls === 1);
@@ -542,6 +547,6 @@ check('a release never checked goes before a due retry, whatever queued it', in_
 check('the log knows what is left: new releases and retries', $store->dueCounts($now) === ['new' => 2, 'retries' => 1]);
 $step = (new TidalImport($db, new MusicBrainzClient(transport: $answer)))->step($now, 18);
 check('a step reports what it checked and what is left', $step['checked_new'] === 2 && $step['checked_retries'] === 1
-    && $step['results'] === ['verified' => 3, 'missing' => 0, 'ambiguous' => 0, 'error' => 0] && $step['queue'] === ['new' => 0, 'retries' => 0]);
+    && $step['results'] === ['verified' => 3, 'missing' => 0, 'ambiguous' => 0, 'error' => 0, 'busy' => 0] && $step['queue'] === ['new' => 0, 'retries' => 0]);
 echo $failures === 0 ? "\nAll tests passed.\n" : "\n$failures test(s) FAILED.\n";
 exit($failures === 0 ? 0 : 1);

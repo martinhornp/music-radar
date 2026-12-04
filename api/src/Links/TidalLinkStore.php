@@ -20,6 +20,8 @@ final class TidalLinkStore
     /** A lookup error (or incomplete answer) is retried after this many days, at most ERROR_MAX_ATTEMPTS checks in all. */
     public const ERROR_RETRY_DAYS = 2;
     private const ERROR_MAX_ATTEMPTS = 3;
+    /** MusicBrainz said "wait" (503/429): not an attempt and not an error; the release is simply tried again next night. */
+    public const BUSY_RETRY_HOURS = 20;
 
     /**
      * Whether a date backfill also retries releases it has checked before
@@ -68,7 +70,7 @@ final class TidalLinkStore
             id INTEGER PRIMARY KEY, started_at VARCHAR(25) NOT NULL, seed_run_id BIGINT NULL,
             seed_from VARCHAR(10) NULL, seed_to VARCHAR(10) NULL
         )' . $opts);
-        foreach (['tidal_queue' => ['reserved_until' => 'VARCHAR(25)', 'backfill_run_id' => 'BIGINT', 'requested_from' => 'VARCHAR(10)'],
+        foreach (['tidal_queue' => ['reserved_until' => 'VARCHAR(25)', 'backfill_run_id' => 'BIGINT', 'requested_from' => 'VARCHAR(10)', 'busy_until' => 'VARCHAR(25)'],
             'tidal_state' => ['paused_until' => 'VARCHAR(25)', 'service_failures' => 'INTEGER', 'backfill_run_id' => 'BIGINT']] as $table => $additions) {
             $columns = $mysql ? $this->db->query("SHOW COLUMNS FROM $table")->fetchAll(PDO::FETCH_COLUMN)
                 : array_column($this->db->query("PRAGMA table_info($table)")->fetchAll(PDO::FETCH_ASSOC), 'name');
@@ -400,7 +402,7 @@ final class TidalLinkStore
     private function dueRows(string $now, bool $includeReserved, ?string $from, ?array $recheck): array
     {
         $today = substr($now, 0, 10);
-        $rows = $this->db->query('SELECT r.*, q.priority, q.first_checked_at, q.seed_run_id, q.reserved_until, q.requested_from,
+        $rows = $this->db->query('SELECT r.*, q.priority, q.first_checked_at, q.seed_run_id, q.reserved_until, q.requested_from, q.busy_until,
             l.identity_hash, l.approved_identity, l.approval_hash, l.status AS tidal_status, l.album_id, l.edition_id, l.verified_at,
             l.next_check_at, l.attempts, l.checked_at AS tidal_checked_at, l.daily_checks
             FROM tidal_queue q JOIN releases r ON r.id=q.release_id LEFT JOIN tidal_links l ON l.release_id=r.id')->fetchAll(PDO::FETCH_ASSOC);
@@ -412,6 +414,9 @@ final class TidalLinkStore
             // Identity conflicts are still hidden by attach(), without another request.
             if ($row['approved_identity'] !== null) {
                 continue;
+            }
+            if ($row['busy_until'] !== null && strtotime($row['busy_until']) > strtotime($now)) {
+                continue; // MusicBrainz said "wait" for it: tried again next night, not pending in this run.
             }
             if (!$includeReserved && $row['reserved_until'] !== null && strtotime($row['reserved_until']) > strtotime($now)) {
                 continue;
@@ -510,6 +515,13 @@ final class TidalLinkStore
             $this->db->rollBack();
             throw $e;
         }
+    }
+
+    /** MusicBrainz said "wait": leave the release's status and attempts as they are and try it again next night. */
+    public function deferBusy(string $id, string $now): void
+    {
+        $this->db->prepare('UPDATE tidal_queue SET busy_until=?, reserved_until=NULL WHERE release_id=?')
+            ->execute([gmdate('Y-m-d\TH:i:s\Z', strtotime($now) + self::BUSY_RETRY_HOURS * 3600), $id]);
     }
 
     /** A killed request temporarily yields this item to the rest of the queue. */

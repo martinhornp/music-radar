@@ -37,7 +37,7 @@ final class TidalImport
         }
         $checked = 0;
         $checkedNew = 0;
-        $results = ['verified' => 0, 'missing' => 0, 'ambiguous' => 0, 'error' => 0];
+        $results = ['verified' => 0, 'missing' => 0, 'ambiguous' => 0, 'error' => 0, 'busy' => 0];
         $status = 'idle';
         $errors = [];
         $ambiguous = []; // release ids, so the log shows which releases the rules could not decide
@@ -58,6 +58,16 @@ final class TidalImport
                 $match = TidalMatch::assess($row, $row['tidal_credits'] ?: [['mbid' => $row['artist_mbid']]], $response);
             } catch (Throwable $e) {
                 $http = $e instanceof MusicBrainzException ? $e->httpStatus : 0;
+                if ($http === 429 || $http === 503) {
+                    // MusicBrainz said "wait": pause the service as before, but this is not an
+                    // error and not an attempt - the release is tried again next night.
+                    $pause = $store->pause($clock(), $e->retryAfterSeconds);
+                    $store->deferBusy($row['id'], $clock());
+                    $results['busy']++;
+                    $checked++;
+                    $status = 'busy';
+                    continue;
+                }
                 // Store safe diagnostics, never arbitrary exception messages or URLs.
                 $code = $http > 0 && $http !== 200 ? 'http_' . $http
                     : ($http === 200 ? 'invalid_response' : ($e instanceof MusicBrainzException ? 'request_failed' : 'unexpected_error'));

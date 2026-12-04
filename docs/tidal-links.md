@@ -169,7 +169,7 @@ backfill only checks releases never checked before and is done when none are
 left; retries happen in the daily import only. Set it to true once every
 backfill is through.
 
-Missing relations are checked again on day 3 and 29 after the first check, then never again; a lookup error or incomplete answer is retried after 2 days (or the service's longer Retry-After), at most 3 checks per release; a release whose active score is below the Recommended threshold (min_fit, 0.495) gets no retries in the daily import, shown or not - nor does one without a score (not judged) (TIDAL links rarely
+Missing relations are checked again on day 3 and 29 after the first check, then never again; a lookup error or incomplete answer is retried after 2 days (a MusicBrainz "wait" is no error: tried again next night, no attempt used) (or the service's longer Retry-After), at most 3 checks per release; a release whose active score is below the Recommended threshold (min_fit, 0.495) gets no retries in the daily import, shown or not - nor does one without a score (not judged) (TIDAL links rarely
 reach MusicBrainz within a day); unresolved conflicts
 are scheduled weekly while relevant. Approved links are excluded regardless of
 stored retry dates. Technical errors and incomplete responses without approval
@@ -181,9 +181,13 @@ matches do not stop the next release. Safe error codes are retained in
 HTTP 429 and 5xx pause TIDAL requests globally: 10 seconds, doubling to at most
 15 minutes for consecutive service failures, or longer when `Retry-After` requires
 it. The pause is persisted in `tidal_state` and honored across PHP calls and
-workflow restarts. A successful response resets the service-failure count. The
-failed release waits at least one day (and at least the service pause), allowing
-other due retries to progress once the service recovers. New discoveries still
+workflow restarts. A successful response resets the service-failure count.
+MusicBrainz "wait" (429/503) is not an error and not an attempt: the release keeps
+its status and is skipped for 20 hours (`tidal_queue.busy_until`), so it is tried
+again next night, not in the same run; the 30-day limit still ends it. A release
+that failed with another server error (500/502/504) waits at least one day (and at
+least the service pause), allowing other due retries to progress once the service
+recovers. New discoveries still
 outrank retries. Pending ready work is never reported as drained because one
 request failed. The workflow waits between calls during backoff and reports
 TIDAL errors separately from the core import.

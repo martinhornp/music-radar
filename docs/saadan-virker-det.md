@@ -83,7 +83,8 @@ Plader bliver ofte registreret på MusicBrainz nogle dage for sent. Derfor:
   |---|---|
   | Link fundet | Aldrig |
   | Mangler (intet TIDAL-link på MusicBrainz endnu) | På dag 3 og 29 efter første tjek, derefter ikke mere |
-  | Fejl (fx timeout, MusicBrainz overbelastet eller ufuldstændigt svar) | Efter 2 dage (eller senere, hvis MusicBrainz beder os vente) – højst 3 forsøg i alt pr. album |
+  | MusicBrainz siger "vent" | Næste nat (efter 20 timer). Tæller ikke som forsøg og er ikke en fejl |
+  | Fejl (fx timeout eller ufuldstændigt svar) | Efter 2 dage – højst 3 forsøg i alt pr. album |
   | Tvetydig (flere mulige TIDAL-albums) | Efter 7 dage |
 
   En ny plade får sit første tjek tidligst 12 timer efter, den kom i databasen

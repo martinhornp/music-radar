@@ -113,7 +113,7 @@ $tidalBackfill = null;
 $tidalStage = null;
 $musicDone = false;                                    // collecting + feed complete (server says so)
 $tidalChecked = ['new' => 0, 'retries' => 0];          // TIDAL lookups during this run
-$tidalResults = ['verified' => 0, 'missing' => 0, 'ambiguous' => 0, 'error' => 0];
+$tidalResults = ['verified' => 0, 'missing' => 0, 'ambiguous' => 0, 'error' => 0, 'busy' => 0];
 $tidalQueue = null;                                    // left to check after the last call
 // Where the time went: per part of the work (from the server), TIDAL, and the
 // pauses this loop makes between calls (normal pause vs. TIDAL waiting for MusicBrainz).
@@ -262,9 +262,9 @@ if (!$tidalOnly) {
 if ($tidalQueue !== null) {
     $newTotal = $tidalChecked['new'] + $tidalQueue['new'];
     $retryTotal = $tidalChecked['retries'] + $tidalQueue['retries'];
-    $summary[] = sprintf('- TIDAL links: %d checked - %d new link%s, %d still missing, %d ambiguous, %d lookup errors',
+    $summary[] = sprintf('- TIDAL links: %d checked - %d new link%s, %d still missing, %d ambiguous, %d lookup errors, %d tried again next night (MusicBrainz said "wait")',
         $tidalChecked['new'] + $tidalChecked['retries'], $tidalResults['verified'], $tidalResults['verified'] === 1 ? '' : 's',
-        $tidalResults['missing'], $tidalResults['ambiguous'], $tidalResults['error']);
+        $tidalResults['missing'], $tidalResults['ambiguous'], $tidalResults['error'], $tidalResults['busy']);
     $summary[] = sprintf('- TIDAL queue: new releases %d of %d checked, retries %d of %d checked', $tidalChecked['new'], $newTotal,
         $tidalChecked['retries'], $retryTotal) . ($tidalLeft > 0 ? " - $tidalLeft left for the next run" : ' - all done');
 } else {
