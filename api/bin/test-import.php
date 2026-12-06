@@ -107,6 +107,14 @@ $mbTransport = static function (string $url) use (&$world, $names, $tags): array
     parse_str($parts['query'] ?? '', $q);
     $path = substr($parts['path'], strlen('/ws/2/'));
     $json = static fn ($d) => [200, json_encode($d), ''];
+    if ($path === 'release-group' && isset($q['query']) && preg_match('/^arid:\((.*?)\) AND \(firstreleasedate:\[(\S+) TO (\S+)\]/', $q['query'], $k)) {
+        // Known artists: release groups crediting any of them (at any position), dated in the window.
+        $ids = explode(' OR ', $k[1]);
+        $hits = array_values(array_filter($world['groups'], static fn ($g) => array_intersect($ids, array_map(static fn ($c) => $c['artist']['id'], $g['artist-credit'])) !== []
+            && in_array(strtolower($g['primary-type']), ['album', 'ep'], true)
+            && ($g['first-release-date'] >= $k[2] && $g['first-release-date'] <= $k[3] || preg_match('/^\d{4}(-\d{2})?$/', $g['first-release-date']))));
+        return $json(['count' => count($hits), 'release-groups' => array_slice($hits, (int) ($q['offset'] ?? 0), 100)]);
+    }
     if ($path === 'release-group' && isset($q['query'])) {
         preg_match('/firstreleasedate:\[(\S+) TO (\S+)\]/', $q['query'], $m);
         preg_match('/primarytype:(\w+)/', $q['query'], $t);

@@ -375,23 +375,26 @@ final class DiscoveryPipeline
         $count = ['artists' => 0, 'checked_artists' => 0, 'fresh' => 0, 'releases' => 0, 'new' => 0, 'changed' => 0, 'unchanged' => 0, 'errors' => 0, 'paused' => 0, 'remaining' => 0];
         $watched = array_values(array_filter($this->profile['artists'], KnownArtistReleases::watched(...)));
         $count['artists'] = count($watched);
-        foreach ($watched as $i => $a) {
+        $due = [];
+        foreach ($watched as $a) {
             $mbid = $a['musicbrainz']['mbid'];
             $last = $this->store->meta("known_checked:$mbid");
             if ($last !== null && ($friday ? date('Y-m-d', strtotime($last)) >= $to : strtotime($last) > $dueBefore)) {
                 $count['fresh']++;
-                continue;
-            }
-            if (isset($paused[$mbid])) {
+            } elseif (isset($paused[$mbid])) {
                 $count['paused']++;
-                continue;
+            } else {
+                $due[] = $a;
             }
+        }
+        // One search per BATCH artists, for releases in the window only.
+        foreach (array_chunk($due, KnownArtistReleases::BATCH) as $n => $batch) {
             if ($this->outOfTime()) {
-                $count['remaining'] = count($watched) - $i;
+                $count['remaining'] = count($due) - $n * KnownArtistReleases::BATCH;
                 break;
             }
             try {
-                foreach ($finder->forArtist($a, $from, $to) as $r) {
+                foreach ($finder->forArtists($batch, $from, $to) as $r) {
                     if ($this->laterEdition($r)) {
                         continue;
                     }
@@ -400,12 +403,16 @@ final class DiscoveryPipeline
                     $count[$this->store->saveRelease($r, 'known', $level, $this->now)]++;
                     $count['releases']++;
                 }
-                $this->store->setMeta("known_checked:$mbid", $this->now);
-                $this->store->clearFailure('known', $mbid);
-                $count['checked_artists']++;
+                foreach ($batch as $a) {
+                    $this->store->setMeta("known_checked:{$a['musicbrainz']['mbid']}", $this->now);
+                    $this->store->clearFailure('known', $a['musicbrainz']['mbid']);
+                    $count['checked_artists']++;
+                }
             } catch (MusicBrainzException $e) {
                 $count['errors']++;
-                $this->store->fail('known', $mbid, "{$a['name']}: {$e->getMessage()}", $this->now);
+                foreach ($batch as $a) {
+                    $this->store->fail('known', $a['musicbrainz']['mbid'], "{$a['name']}: {$e->getMessage()}", $this->now);
+                }
             }
         }
         if ($count['new'] + $count['changed'] > 0) {
