@@ -209,6 +209,39 @@ check('a new release is first checked 12 hours after it was stored', $store->due
     && ($store->due(gmdate(DATE_ATOM, strtotime($now) + 12 * 3600 + 60))['id'] ?? null) === $id);
 check('...the backfill workflow checks it at once', ($store->due($now, from: '2026-10-30')['id'] ?? null) === $id);
 TidalLinkStore::$firstCheckDelayHours = 0;
+// First check only for releases you may open: in the feed, score >= 0.4, your artist, or rated.
+$firstRun = (int) $pdo->query("SELECT id FROM recommendation_runs WHERE status = 'active' ORDER BY id DESC LIMIT 1")->fetchColumn();
+$saved = [$pdo->query('SELECT * FROM recommendation_items WHERE release_id = ' . $pdo->quote($id))->fetchAll(),
+    $pdo->query('SELECT score FROM recommendation_scores WHERE run_id = ' . $firstRun . ' AND release_id = ' . $pdo->quote($id))->fetchColumn(),
+    $pdo->query('SELECT watch_level FROM releases WHERE id = ' . $pdo->quote($id))->fetchColumn(),
+    $pdo->query('SELECT rating FROM release_feedback WHERE user_id = 1 AND release_id = ' . $pdo->quote($id))->fetchColumn()];
+$pdo->prepare('UPDATE release_feedback SET rating = NULL WHERE user_id = 1 AND release_id = ?')->execute([$id]); // rated above
+$pdo->prepare('DELETE FROM recommendation_items WHERE release_id = ?')->execute([$id]);
+$pdo->prepare('DELETE FROM recommendation_scores WHERE run_id = ? AND release_id = ?')->execute([$firstRun, $id]);
+$pdo->prepare('INSERT INTO recommendation_scores (run_id, release_id, score, parts) VALUES (?, ?, 0.39, ?)')->execute([$firstRun, $id, '{}']);
+$pdo->prepare('UPDATE releases SET watch_level = NULL WHERE id = ?')->execute([$id]);
+check('a release outside the feed with a score under 0.4 gets no first TIDAL check', $store->due($now) === null);
+$pdo->prepare('UPDATE recommendation_scores SET score = 0.4 WHERE run_id = ? AND release_id = ?')->execute([$firstRun, $id]);
+check('...a score of 0.4 is enough', ($store->due($now)['id'] ?? null) === $id);
+$pdo->prepare('UPDATE recommendation_scores SET score = 0.39 WHERE run_id = ? AND release_id = ?')->execute([$firstRun, $id]);
+$pdo->prepare("UPDATE releases SET watch_level = 'interested' WHERE id = ?")->execute([$id]);
+check('...a release by an artist you are Interested in is always checked', ($store->due($now)['id'] ?? null) === $id);
+$pdo->prepare('UPDATE releases SET watch_level = NULL WHERE id = ?')->execute([$id]);
+$pdo->prepare('INSERT INTO recommendation_items (run_id, position, release_id, kind, item) VALUES (?, 9999, ?, ?, ?)')->execute([$firstRun, $id, 'wildcard', '{}']);
+check('...a release shown in the feed is always checked', ($store->due($now)['id'] ?? null) === $id);
+$pdo->prepare('DELETE FROM recommendation_items WHERE release_id = ?')->execute([$id]);
+$pdo->prepare('UPDATE release_feedback SET rating = 3 WHERE user_id = 1 AND release_id = ?')->execute([$id]);
+check('...a release you rated is always checked', ($store->due($now)['id'] ?? null) === $id);
+$pdo->prepare('UPDATE release_feedback SET rating = ? WHERE user_id = 1 AND release_id = ?')->execute([$saved[3] === false ? null : $saved[3], $id]);
+foreach ($saved[0] as $item) {
+    $pdo->prepare('INSERT INTO recommendation_items (run_id, position, release_id, kind, item) VALUES (?, ?, ?, ?, ?)')
+        ->execute([$item['run_id'], $item['position'], $item['release_id'], $item['kind'], $item['item']]);
+}
+$pdo->prepare('DELETE FROM recommendation_scores WHERE run_id = ? AND release_id = ?')->execute([$firstRun, $id]);
+if ($saved[1] !== false) {
+    $pdo->prepare('INSERT INTO recommendation_scores (run_id, release_id, score, parts) VALUES (?, ?, ?, ?)')->execute([$firstRun, $id, $saved[1], '{}']);
+}
+$pdo->prepare('UPDATE releases SET watch_level = ? WHERE id = ?')->execute([$saved[2] === false ? null : $saved[2], $id]);
 $retry = $store->due($now);
 $store->save($retry, ['status' => 'missing'], $now);
 check('a missing relation waits three days for its first retry', $store->due('2026-11-03T11:59:00Z') === null);

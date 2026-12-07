@@ -169,7 +169,7 @@ backfill only checks releases never checked before and is done when none are
 left; retries happen in the daily import only. Set it to true once every
 backfill is through.
 
-Missing relations are checked again on day 3 and 29 after the first check, then never again; a lookup error or incomplete answer is retried after 2 days (a MusicBrainz "wait" is no error: tried again next night, no attempt used) (or the service's longer Retry-After), at most 3 checks per release; a release whose active score is below the Recommended threshold (min_fit, 0.495) gets no retries in the daily import, shown or not - nor does one without a score (not judged) (TIDAL links rarely
+The daily import makes the first check only for releases you may open: shown in the feed (Recommended or Wildcard), an active score of at least 0.4 (`FIRST_CHECK_MIN_SCORE`), by an artist you are Interested in / follow, or rated by you (re-evaluated every night, so a release that qualifies later is checked then; before the first recommendations every release is checked). Missing relations are checked again on day 3 and 29 after the first check, then never again; a lookup error or incomplete answer is retried after 2 days (a MusicBrainz "wait" is no error: tried again next night, no attempt used) (or the service's longer Retry-After), at most 3 checks per release; a release whose active score is below the Recommended threshold (min_fit, 0.495) gets no retries in the daily import, shown or not - nor does one without a score (not judged) (TIDAL links rarely
 reach MusicBrainz within a day); unresolved conflicts
 are scheduled weekly while relevant. Approved links are excluded regardless of
 stored retry dates. Technical errors and incomplete responses without approval

@@ -22,6 +22,10 @@ final class TidalLinkStore
     private const ERROR_MAX_ATTEMPTS = 3;
     /** MusicBrainz said "wait" (503/429): not an attempt and not an error; the release is simply tried again next night. */
     public const BUSY_RETRY_HOURS = 20;
+    /** First check in the daily import only for releases you may open: see firstCheckWanted(). */
+    public const FIRST_CHECK_MIN_SCORE = 0.4;
+    /** Tests of the queue mechanics switch the first-check rule off; it has its own test (test-tidal-links). */
+    public static bool $firstCheckFilter = true;
 
     /**
      * Whether a date backfill also retries releases it has checked before
@@ -244,6 +248,36 @@ final class TidalLinkStore
         return $min ??= (float) (require __DIR__ . '/../../config/recommender.php')['recommended']['min_fit'];
     }
 
+    /**
+     * Releases whose first TIDAL check the daily import makes: shown in the
+     * feed (Recommended or Wildcard), a score of at least FIRST_CHECK_MIN_SCORE,
+     * by an artist you are Interested in / follow, or rated by you. Null before
+     * the first recommendations (then every release is checked, as before).
+     *
+     * @return array<string, true>|null
+     */
+    private function firstCheckWanted(): ?array
+    {
+        try {
+            $s = $this->db->prepare("SELECT i.release_id FROM recommendation_items i JOIN recommendation_runs r ON r.id = i.run_id WHERE r.status = 'active'
+                UNION SELECT s.release_id FROM recommendation_scores s JOIN recommendation_runs r ON r.id = s.run_id WHERE r.status = 'active' AND s.score >= ?
+                UNION SELECT id FROM releases WHERE watch_level IN ('interested', 'following')");
+            $s->execute([self::FIRST_CHECK_MIN_SCORE]);
+            $ids = $s->fetchAll(PDO::FETCH_COLUMN);
+            if ($this->db->query("SELECT COUNT(*) FROM recommendation_runs WHERE status = 'active'")->fetchColumn() == 0) {
+                return null;
+            }
+        } catch (PDOException) {
+            return null; // tables not installed yet: check everything as before
+        }
+        try {
+            $ids = [...$ids, ...$this->db->query('SELECT release_id FROM release_feedback WHERE rating IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN)];
+        } catch (PDOException) {
+            // no feedback table (tests, fresh install): nothing rated
+        }
+        return array_fill_keys($ids, true);
+    }
+
     /** @return array<string, float> the active recommendations' score per release ([] before the first import) */
     private function activeScores(): array
     {
@@ -408,6 +442,7 @@ final class TidalLinkStore
             FROM tidal_queue q JOIN releases r ON r.id=q.release_id LEFT JOIN tidal_links l ON l.release_id=r.id')->fetchAll(PDO::FETCH_ASSOC);
         $credits = $this->credits(array_column($rows, 'id'));
         $scores = $from === null && $recheck === null ? $this->activeScores() : [];
+        $wanted = $from === null && $recheck === null && self::$firstCheckFilter ? $this->firstCheckWanted() : null;
         $due = [];
         foreach ($rows as $row) {
             // Approval ends automatic lookups, including legacy refresh retries.
@@ -435,6 +470,9 @@ final class TidalLinkStore
             if ($first && $from === null && $recheck === null && self::$firstCheckDelayHours > 0 && !empty($row['first_seen_at'])
                 && strtotime($row['first_seen_at']) > strtotime($now) - self::$firstCheckDelayHours * 3600) {
                 continue; // Too new: first checked $firstCheckDelayHours after it was stored.
+            }
+            if ($first && $wanted !== null && !isset($wanted[$row['id']])) {
+                continue; // Not in the feed, score under FIRST_CHECK_MIN_SCORE, not your artist, not rated: no lookup.
             }
             if ($recheck !== null) {
                 if ($row['tidal_status'] === $recheck['status'] && $row['tidal_checked_at'] !== null

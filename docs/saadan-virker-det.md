@@ -88,6 +88,10 @@ Plader bliver ofte registreret på MusicBrainz nogle dage for sent. Derfor:
   | Fejl (fx timeout eller ufuldstændigt svar) | Efter 2 dage – højst 3 forsøg i alt pr. album |
   | Tvetydig (flere mulige TIDAL-albums) | Efter 7 dage |
 
+  Kun plader, du kan komme til at åbne, får et første tjek: plader i feedet
+  (Recommended eller Wildcard), plader med en score på mindst 0,4, plader fra
+  kunstnere, du er Interested i, og plader, du har bedømt. Det vurderes hver nat,
+  så en plade, der kvalificerer sig senere, bliver tjekket den nat.
   En ny plade får sit første tjek tidligst 12 timer efter, den kom i databasen
   (TIDAL-links kommer sjældent på MusicBrainz med det samme). Workflowet
   "TIDAL backfill" tjekker med det samme.
