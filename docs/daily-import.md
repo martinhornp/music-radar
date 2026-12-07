@@ -146,7 +146,7 @@ changes:
 
 | Variable | Effect |
 |---|---|
-| `IMPORT_ENABLED=true` | turns on GitHub's own schedule for the daily import (manual runs always work). Currently `false`: the import is started at 03:17 by an external cron (cron-job.org) through the workflow_dispatch API. The weekly profile refresh does not depend on it |
+| `IMPORT_ENABLED` | no longer used by the daily import, which has no GitHub schedule: it is started at 03:17 by an external cron (cron-job.org) through the workflow_dispatch API. The weekly profile refresh does not depend on it |
 | `FEED_SOURCE=file` + deploy | the site serves `feed.json` only, ignoring the database runs (emergency switch) |
 | `IMPORT_BUDGET=<seconds>` + deploy | work per import call, if one.com's PHP time limit is lower than expected |
 
@@ -201,7 +201,7 @@ Deployment order (each step can stop without affecting the site):
 4. `GET /api/internal/diagnostics?benchmark=1` - feed calculation on the
    server (time, memory).
 5. First import, started manually (Actions → Daily import → Run), watched.
-6. Set `IMPORT_ENABLED=true` - from then on it runs every morning.
+6. Nightly start: an external cron (cron-job.org) calls the workflow_dispatch API at 03:17.
 7. After some stable days: remove `data/feed.json` as fallback (separate
    change).
 
@@ -230,8 +230,8 @@ the local SQLite store for experiments; production does not use them.
 
 ## Limits
 
-- The import depends on GitHub's scheduler (runs can start some minutes
-  late) and on MusicBrainz/Last.fm being reachable from one.com.
+- The import depends on the external cron (cron-job.org, which mails on a
+  failed call) and on MusicBrainz/Last.fm being reachable from one.com.
 - `data/feed.json` is still the fallback while the database has no active
   run; it is removed once the database feed is verified in production.
 - One shared MariaDB server: performance is fine for this size (a feed read
