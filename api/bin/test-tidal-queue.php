@@ -114,7 +114,8 @@ check('MusicBrainz requests remain separated by at least 1.1 seconds', min([$tim
 $down = new MusicBrainzClient(maxAttempts: 1, transport: static fn () => [503, '', '']);
 $error = (new TidalImport($db, $down))->step($now, 18);
 check('MusicBrainz "wait" pauses the service but is no error: the release is tried again next night', $error['checked'] === 1
-    && $error['status'] === 'backoff' && $error['errors'] === [] && $error['results']['busy'] === 1);
+    && $error['status'] === 'backoff' && $error['errors'] === [] && $error['results']['busy'] === 1
+    && $error['checked_new'] === 0 && $error['checked_retries'] === 0);
 $waited = $db->query("SELECT q.busy_until, l.attempts FROM tidal_queue q LEFT JOIN tidal_links l ON l.release_id=q.release_id
     WHERE q.busy_until IS NOT NULL")->fetchAll();
 check('a "wait" uses no attempt and defers the release about twenty hours', count($waited) === 1 && $waited[0]['attempts'] === null

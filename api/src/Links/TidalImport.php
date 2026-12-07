@@ -104,7 +104,7 @@ final class TidalImport
             'checked' => $checked, 'status' => $pause > 0 ? 'backoff' : $status,
             'errors' => $errors, 'ambiguous' => $ambiguous,
             // For the log: what this call did and what is left now.
-            'results' => $results, 'checked_new' => $checkedNew, 'checked_retries' => $checked - $checkedNew,
+            'results' => $results, 'checked_new' => $checkedNew, 'checked_retries' => $checked - $checkedNew - $results['busy'], // a "wait" is neither
             'queue' => $store->dueCounts($clock(), $from, $recheck)];
         return $from !== null ? $result + ['stage' => $store->stageSummary($from, $clock())]
             : $result + ['initial' => $store->summary(), 'backfill' => $store->summary(true)];
