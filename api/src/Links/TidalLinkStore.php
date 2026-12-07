@@ -555,6 +555,23 @@ final class TidalLinkStore
         }
     }
 
+    /**
+     * Barcodes of the release's digital editions, with their number of tracks.
+     *
+     * @return list<array{barcode: string, release_mbid: string, tracks: int}>
+     */
+    public function barcodes(string $id): array
+    {
+        try {
+            $s = $this->db->prepare('SELECT barcode, release_mbid, tracks FROM release_barcodes WHERE release_id = ? ORDER BY barcode');
+            $s->execute([$id]);
+            return array_map(static fn ($r) => ['barcode' => (string) $r['barcode'], 'release_mbid' => (string) $r['release_mbid'], 'tracks' => (int) $r['tracks']],
+                $s->fetchAll(PDO::FETCH_ASSOC));
+        } catch (PDOException) {
+            return []; // no table yet
+        }
+    }
+
     /** MusicBrainz said "wait": leave the release's status and attempts as they are and try it again next night. */
     public function deferBusy(string $id, string $now): void
     {

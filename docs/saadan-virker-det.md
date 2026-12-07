@@ -48,7 +48,10 @@ En forklaring uden teknik. Tallene er dem, systemet bruger lige nu.
 6. **Last.fm "lignende kunstnere"** hentes for op til 800 kunstnere om dagen og
    opdateres hver 60. dag.
 7. **Anbefalingerne beregnes** (se del 2) og lægges ud på siden.
-8. **TIDAL-links** findes til sidst, hvis der er tid tilbage.
+8. **TIDAL-links** findes til sidst, hvis der er tid tilbage. Først spørges
+   TIDAL direkte på pladens stregkode (gratis, ingen MusicBrainz-kald); kun hvis
+   præcis ét TIDAL-album har samme stregkode og samme antal numre, bruges det.
+   Ellers slås pladen op på MusicBrainz som før.
 
 ### Hvornår bliver anbefalingerne beregnet igen?
 

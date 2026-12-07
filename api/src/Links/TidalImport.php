@@ -13,8 +13,35 @@ use Throwable;
 /** Bounded TIDAL enrichment of stored releases. Never collects music or scores it. */
 final class TidalImport
 {
-    public function __construct(private readonly PDO $db, private readonly MusicBrainzClient $mb)
+    public function __construct(private readonly PDO $db, private readonly MusicBrainzClient $mb, private readonly ?TidalClient $tidal = null)
     {
+    }
+
+    /**
+     * The release's TIDAL album found by barcode (TIDAL's own API): accepted
+     * only when exactly one album matches a barcode of the release with the
+     * same number of tracks. Null = not decided here (no barcode, no match,
+     * an error): the MusicBrainz lookup decides as before.
+     */
+    private function byBarcode(TidalLinkStore $store, string $id): ?array
+    {
+        $editions = $store->barcodes($id);
+        if ($this->tidal === null || $editions === []) {
+            return null;
+        }
+        try {
+            $albums = $this->tidal->albumsByBarcode(array_column($editions, 'barcode'));
+        } catch (Throwable) {
+            return null;
+        }
+        $found = [];
+        foreach ($editions as $e) {
+            $album = $albums[$e['barcode']] ?? null;
+            if ($album !== null && $album['tracks'] === $e['tracks']) {
+                $found[$album['id']] = $e['release_mbid'];
+            }
+        }
+        return count($found) === 1 ? ['status' => 'verified', 'album' => (string) array_key_first($found), 'edition' => reset($found), 'via' => 'barcode'] : null;
     }
 
     /** @param array{status: string, since: string}|null $recheck  see TidalLinkStore::due() */
@@ -37,7 +64,7 @@ final class TidalImport
         }
         $checked = 0;
         $checkedNew = 0;
-        $results = ['verified' => 0, 'missing' => 0, 'ambiguous' => 0, 'error' => 0, 'busy' => 0];
+        $results = ['verified' => 0, 'missing' => 0, 'ambiguous' => 0, 'error' => 0, 'busy' => 0, 'barcode' => 0];
         $status = 'idle';
         $errors = [];
         $ambiguous = []; // release ids, so the log shows which releases the rules could not decide
@@ -45,7 +72,11 @@ final class TidalImport
         // At most eight lookups per short PHP call. There is no daily quota.
         while ($pause === 0 && $checked < 8 && hrtime(true) + 6_200_000_000 < $deadline && ($row = $store->due($clock(), from: $from, recheck: $recheck)) !== null) {
             $store->reserve($row['id'], $clock());
-            try {
+            // TIDAL by barcode first: no MusicBrainz request when it decides.
+            $match = $this->byBarcode($store, $row['id']);
+            if ($match !== null) {
+                $results['barcode']++;
+            } else try {
                 // Leave space after the core client's last MusicBrainz request.
                 // Subsequent requests also use the client's normal throttle.
                 $ready = hrtime(true) + 1_100_000_000;

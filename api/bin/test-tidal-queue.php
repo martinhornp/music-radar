@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use MusicRadar\Discovery\DiscoveryStore;
 use MusicRadar\Feed\RecommendationStore;
+use MusicRadar\Links\TidalClient;
 use MusicRadar\Links\TidalImport;
 use MusicRadar\Links\TidalLinkStore;
 use MusicRadar\MusicBrainz\MusicBrainzClient;
@@ -549,6 +550,44 @@ check('a release never checked goes before a due retry, whatever queued it', in_
 check('the log knows what is left: new releases and retries', $store->dueCounts($now) === ['new' => 2, 'retries' => 1]);
 $step = (new TidalImport($db, new MusicBrainzClient(transport: $answer)))->step($now, 18);
 check('a step reports what it checked and what is left', $step['checked_new'] === 2 && $step['checked_retries'] === 1
-    && $step['results'] === ['verified' => 3, 'missing' => 0, 'ambiguous' => 0, 'error' => 0, 'busy' => 0] && $step['queue'] === ['new' => 0, 'retries' => 0]);
+    && $step['results'] === ['verified' => 3, 'missing' => 0, 'ambiguous' => 0, 'error' => 0, 'busy' => 0, 'barcode' => 0] && $step['queue'] === ['new' => 0, 'retries' => 0]);
+// TIDAL by barcode first (TIDAL's own API, no MusicBrainz request), MusicBrainz as before otherwise.
+$tidalCalls = [];
+$tidalApi = static function (int $tracks, int $status = 200) use (&$tidalCalls): Closure {
+    return static function (string $url, array $headers, ?string $post) use ($tracks, $status, &$tidalCalls): array {
+        $tidalCalls[] = $url;
+        if (str_contains($url, '/oauth2/token')) {
+            return [200, json_encode(['access_token' => 't', 'expires_in' => 14400])];
+        }
+        if ($status !== 200) {
+            return [$status, '{}'];
+        }
+        $data = str_contains($url, '0000000000017') ? [['id' => '9001', 'type' => 'albums', 'attributes' => ['barcodeId' => '0000000000017', 'numberOfItems' => $tracks]]] : [];
+        return [200, json_encode(['data' => $data])];
+    };
+};
+$barcodeRun = static function (?Closure $tidal) use ($fixture, $answer, $now, $id): array {
+    [$db, $store] = $fixture();
+    (new DiscoveryStore($db))->saveBarcodes([['release_id' => $id(1), 'barcode' => '0000000000017', 'release_mbid' => 'edition-1', 'tracks' => 10]], $now);
+    $requests = [];
+    $mb = new MusicBrainzClient(transport: static function ($url) use (&$requests, $answer): array {
+        parse_str(parse_url($url, PHP_URL_QUERY), $q);
+        $requests[] = $q['release-group'];
+        return $answer($url);
+    });
+    $result = (new TidalImport($db, $mb, $tidal === null ? null : new TidalClient('id', 'secret', transport: $tidal)))->step($now, 18);
+    return [$result, $requests, $store->attach([['id' => $id(1)]])[0]['tidalAlbumId']];
+};
+[$result, $requests, $album] = $barcodeRun($tidalApi(10));
+check('a barcode with the same number of tracks on TIDAL gives the link without a MusicBrainz request', $album === '9001'
+    && !in_array($id(1), $requests, true) && $result['results']['barcode'] === 1 && $result['results']['verified'] === 3);
+check('...and the barcode lookup is one TIDAL request after the login', count($tidalCalls) === 2);
+[$result, $requests, $album] = $barcodeRun($tidalApi(12));
+check('another number of tracks on TIDAL: MusicBrainz decides as before', $album === '101' && in_array($id(1), $requests, true) && $result['results']['barcode'] === 0);
+[$result, $requests, $album] = $barcodeRun($tidalApi(10, 500));
+check('a TIDAL error never blocks the link: MusicBrainz decides as before', $album === '101' && in_array($id(1), $requests, true));
+[$result, $requests, $album] = $barcodeRun(null);
+check('without TIDAL credentials everything is looked up on MusicBrainz as before', $album === '101' && count($requests) === 3);
+
 echo $failures === 0 ? "\nAll tests passed.\n" : "\n$failures test(s) FAILED.\n";
 exit($failures === 0 ? 0 : 1);

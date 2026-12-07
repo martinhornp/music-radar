@@ -79,6 +79,9 @@ if (in_array(getenv("FEED_SOURCE"), ["database", "file"], true)) {
 if ((string) getenv("LASTFM_API_KEY") !== "") {
     $c["lastfm"] = ["api_key" => getenv("LASTFM_API_KEY")];
 }
+if ((string) getenv("TIDAL_CLIENT_ID") !== "" && (string) getenv("TIDAL_CLIENT_SECRET") !== "") {
+    $c["tidal"] = ["client_id" => getenv("TIDAL_CLIENT_ID"), "client_secret" => getenv("TIDAL_CLIENT_SECRET")];
+}
 echo "<?php\n\n// '"$MARKER"' " . gmdate("Y-m-d\\TH:i:s\\Z") . "\n";
 echo "// Written by the deploy workflow from GitHub Secrets. Changes made here are\n// overwritten - change the secrets instead.\n\n";
 echo "return " . var_export($c, true) . ";\n";

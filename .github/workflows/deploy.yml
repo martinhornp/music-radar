@@ -129,7 +129,7 @@ jobs:
 
       # Server settings for the API: database (name, user and password are
       # secrets, so they are masked in the logs; host defaults to localhost),
-      # import token and Last.fm key.
+      # import token, Last.fm key and TIDAL API credentials.
       - name: Configure database on the server
         if: env.MODE == 'deploy'
         env:
@@ -139,6 +139,8 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           IMPORT_TOKEN: ${{ secrets.IMPORT_TOKEN }}
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          TIDAL_CLIENT_ID: ${{ secrets.TIDAL_CLIENT_ID }}
+          TIDAL_CLIENT_SECRET: ${{ secrets.TIDAL_CLIENT_SECRET }}
           IMPORT_BUDGET: ${{ vars.IMPORT_BUDGET }}
           FEED_SOURCE: ${{ vars.FEED_SOURCE }}
         run: bash scripts/sftp-config.sh

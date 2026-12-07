@@ -59,6 +59,7 @@ Interested artists, 79 marked "limited data"), 5 wildcards.
 |---|---|
 | `releases` | every release seen; its data compared → `new` / `changed` / `unchanged`; first/last seen; Last.fm album data (reset only if the title or first artist - what it was looked up by - changed) |
 | `release_artists` | every credited artist of a release in credit order: MusicBrainz id, name as credited, the artist's own name, join phrase. Both the pool and the known-artist stage store the release's own MusicBrainz credit, so a collaboration never flips between "A & B" and "B" |
+| `release_barcodes` | barcode, edition and track count of every digital edition the edition search read, for the TIDAL lookup by barcode |
 | `listening_artists` | your whole Last.fm artist library (weekly): plays all time / 12 months / 3 months and how its identity is known (profile id, Last.fm's id hint, or name only) |
 | `artists` | MusicBrainz + Last.fm data per artist with fetch times |
 | `slices` | which day/type was collected when (re-collect recent days every 20 h, older days every 72 h – catches late MusicBrainz additions and edits) |

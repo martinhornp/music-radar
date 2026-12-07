@@ -1,8 +1,27 @@
 # Direct TIDAL album links
 
 Links become available after deployment and the first successful import check.
-No TIDAL API, account integration, embedded player, autoplay or search fallback.
+No account integration, embedded player, autoplay or search fallback.
 Recommendation scoring is unchanged.
+
+## TIDAL by barcode first
+
+The edition search of the daily collection already returns every digital
+release of the day with its barcode and track count; they are kept in
+`release_barcodes`. Before the MusicBrainz lookup, `Links/TidalClient` asks
+TIDAL's official API (free, app login with client credentials, no user) for
+albums with those barcodes in Denmark (`GET /v2/albums?filter[barcodeId]=...`,
+up to 20 barcodes in one request). The link is verified only when exactly one
+TIDAL album matches a barcode of the release with the same number of tracks;
+the matching edition is kept as provenance. No barcode, no match, another
+track count, several albums or any TIDAL error: the MusicBrainz lookup below
+decides exactly as before. A barcode hit uses no MusicBrainz request and is
+counted separately in the import summary ("found by barcode on TIDAL").
+Without credentials (`tidal.client_id` / `tidal.client_secret`, GitHub Secrets
+`TIDAL_CLIENT_ID` / `TIDAL_CLIENT_SECRET`, written to the server config by the
+deploy) everything goes through MusicBrainz. In a test of 50 releases the
+barcode found 11 links, MusicBrainz 12, together 15; all barcode hits had the
+same track count as the MusicBrainz edition.
 
 ## Publication rule
 

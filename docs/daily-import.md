@@ -188,6 +188,7 @@ GitHub Secrets (values never in chat, Git or logs):
 | `DB_PASSWORD` | exists |
 | `IMPORT_TOKEN` | protects the internal endpoints; written to the server by the deploy (set) |
 | `LASTFM_API_KEY` | Last.fm on the server and in the weekly profile refresh (set) |
+| `TIDAL_CLIENT_ID`, `TIDAL_CLIENT_SECRET` | TIDAL's official API (album links by barcode); written to the server by the deploy |
 
 Deployment order (each step can stop without affecting the site):
 

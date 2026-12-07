@@ -97,6 +97,12 @@ final class DiscoveryStore
             // Last.fm Similar Artists per artist (key m:<mbid> or n:<name key>): how the
             // Last.fm page was identified, and the links that matter here - all of them
             // for your profile artists, only those to artists in your library otherwise.
+            // Barcodes of a release's digital editions (from the edition search) - the
+            // TIDAL lookup by barcode needs no MusicBrainz request.
+            "CREATE TABLE IF NOT EXISTS release_barcodes (
+                release_id CHAR(36) NOT NULL, barcode VARCHAR(16) NOT NULL, release_mbid CHAR(36), tracks INTEGER, seen_at VARCHAR(25),
+                PRIMARY KEY (release_id, barcode)
+            )",
             "CREATE TABLE IF NOT EXISTS artist_similar (
                 artist_key VARCHAR(191) PRIMARY KEY, name $text, mbid CHAR(36), lastfm_page $text, identity VARCHAR(16),
                 role VARCHAR(16), links $long, list_size INTEGER, fetched_at VARCHAR(25)
@@ -625,6 +631,14 @@ final class DiscoveryStore
         $s->execute([$k]);
         $v = $s->fetchColumn();
         return $v === false ? null : (string) $v;
+    }
+
+    /** @param list<array{release_id: string, barcode: string, release_mbid: string, tracks: int}> $rows */
+    public function saveBarcodes(array $rows, string $now): void
+    {
+        foreach ($rows as $r) {
+            $this->upsert('release_barcodes', ['release_id', 'barcode'], $r + ['seen_at' => $now]);
+        }
     }
 
     public function setMeta(string $k, string $v): void

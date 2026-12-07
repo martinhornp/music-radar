@@ -49,6 +49,8 @@ final class CandidateFinder
     private $log;
     private string $from = '';
     private string $to = '';
+    /** @var list<array{release_id: string, barcode: string, release_mbid: string, tracks: int}> see takeBarcodes() */
+    private array $barcodes = [];
 
     public function __construct(private readonly MusicBrainzClient $mb, ?callable $log = null)
     {
@@ -314,6 +316,10 @@ final class CandidateFinder
                 $id = (string) ($rg['id'] ?? '');
                 $title = (string) ($r['title'] ?? '');
                 $tracks = (int) ($r['track-count'] ?? 0);
+                // Every digital release of the day with a barcode: free input for the TIDAL lookup.
+                if ($id !== '' && $tracks > 0 && preg_match('/^\d{8,14}$/', (string) ($r['barcode'] ?? ''))) {
+                    $this->barcodes[] = ['release_id' => $id, 'barcode' => (string) $r['barcode'], 'release_mbid' => (string) ($r['id'] ?? ''), 'tracks' => $tracks];
+                }
                 if ($id === '' || isset($known[$id]) || ($r['date'] ?? '') !== $day || $tracks === 0
                     || $title === (string) ($rg['title'] ?? '') || preg_match(self::REISSUE_EDITION, $title)) {
                     continue;
@@ -355,6 +361,18 @@ final class CandidateFinder
         }
         return array_values(array_map(static fn ($e) => $e['rg'],
             array_filter($editions, static fn ($e) => $e['earlier'] === 1)));
+    }
+
+    /**
+     * Barcodes of the digital releases read by readEditions() since the last
+     * call (release group, barcode, release, number of tracks).
+     *
+     * @return list<array{release_id: string, barcode: string, release_mbid: string, tracks: int}>
+     */
+    public function takeBarcodes(): array
+    {
+        [$out, $this->barcodes] = [$this->barcodes, []];
+        return $out;
     }
 
     /**

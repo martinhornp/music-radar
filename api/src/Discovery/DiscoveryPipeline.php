@@ -278,6 +278,7 @@ final class DiscoveryPipeline
                     return $finder->readEditions($d, $type, $known, $hours * 3600, $errors, fn () => $this->outOfTime());
                 });
                 $this->addItems('editions', 1);
+                $this->store->saveBarcodes($finder->takeBarcodes(), $this->now);
                 if ($editions === null) {
                     $count['interrupted'] = ($count['interrupted'] ?? 0) + 1;
                     return $count;

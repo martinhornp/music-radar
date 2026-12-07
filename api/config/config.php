@@ -31,6 +31,13 @@ $config = [
         'username' => 'MartinHornP',
     ],
 
+    // TIDAL's official API (album links by barcode). Secrets: config.local.php or
+    // the TIDAL_CLIENT_ID / TIDAL_CLIENT_SECRET env vars - never here.
+    'tidal' => [
+        'client_id' => '',
+        'client_secret' => '',
+    ],
+
     // Daily import (POST /api/internal/import, called by GitHub Actions).
     // The token is a secret: config.local.php (written by the deploy from the
     // IMPORT_TOKEN secret) or the IMPORT_TOKEN env var - never here. Without a
@@ -77,6 +84,11 @@ foreach (['host' => 'DB_HOST', 'port' => 'DB_PORT', 'name' => 'DB_NAME', 'user' 
 }
 if (($value = $env('IMPORT_TOKEN')) !== null && $value !== '') {
     $config['import']['token'] = $value;
+}
+foreach (['client_id' => 'TIDAL_CLIENT_ID', 'client_secret' => 'TIDAL_CLIENT_SECRET'] as $key => $var) {
+    if (($value = $env($var)) !== null && $value !== '') {
+        $config['tidal'][$key] = $value;
+    }
 }
 foreach (['api_key' => 'LASTFM_API_KEY', 'username' => 'LASTFM_USERNAME'] as $key => $var) {
     if (($value = $env($var)) !== null && $value !== '') {

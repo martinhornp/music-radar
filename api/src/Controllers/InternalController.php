@@ -18,6 +18,7 @@ use MusicRadar\Import\ImportLog;
 use MusicRadar\Import\ImportRunner;
 use MusicRadar\LastFm\LastFmClient;
 use MusicRadar\Links\TidalImport;
+use MusicRadar\Links\TidalClient;
 use MusicRadar\Links\TidalLinkStore;
 use MusicRadar\MusicBrainz\MusicBrainzClient;
 use MusicRadar\Taste\ArtistLevels;
@@ -304,7 +305,8 @@ final class InternalController
             static fn () => new LastFmClient($key),
             [$key, (string) ($c['db']['password'] ?? ''), (string) ($c['import']['token'] ?? '')],
             tidal: fn (string $now, float $budget): array => (new TidalImport(($this->db)(),
-                new MusicBrainzClient($c['import']['cache_dir'] ?? sys_get_temp_dir() . '/music-radar/musicbrainz', 86_400 * 7, 5, 1)))->step($now, $budget, $tidalFrom, $tidalRecheck),
+                new MusicBrainzClient($c['import']['cache_dir'] ?? sys_get_temp_dir() . '/music-radar/musicbrainz', 86_400 * 7, 5, 1),
+                TidalClient::fromConfig($c)))->step($now, $budget, $tidalFrom, $tidalRecheck),
         );
     }
 
