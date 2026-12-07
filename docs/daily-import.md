@@ -146,7 +146,7 @@ changes:
 
 | Variable | Effect |
 |---|---|
-| `IMPORT_ENABLED=true` | turns on the scheduled daily import and weekly profile refresh (off until set; manual runs always work) |
+| `IMPORT_ENABLED=true` | turns on GitHub's own schedule for the daily import (manual runs always work). Currently `false`: the import is started at 03:17 by an external cron (cron-job.org) through the workflow_dispatch API. The weekly profile refresh does not depend on it |
 | `FEED_SOURCE=file` + deploy | the site serves `feed.json` only, ignoring the database runs (emergency switch) |
 | `IMPORT_BUDGET=<seconds>` + deploy | work per import call, if one.com's PHP time limit is lower than expected |
 
