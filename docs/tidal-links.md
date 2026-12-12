@@ -23,6 +23,17 @@ deploy) everything goes through MusicBrainz. In a test of 50 releases the
 barcode found 11 links, MusicBrainz 12, together 15; all barcode hits had the
 same track count as the MusicBrainz edition.
 
+## Top albums ("Bedøm albums")
+
+Albums of the "Bedøm albums" list are mostly not in `releases`, so they are
+not in the queue. The "Import top albums" workflow looks up each album once
+on the GitHub runner (`TopAlbums::findTidal`, `api/bin/top-albums-tidal.php`):
+the barcodes of its digital editions on TIDAL first (`TidalImport::matchBarcodes`),
+then the MusicBrainz relation (`TidalMatch::assess`, with the album's first
+artist as credit, so a collaboration stays without a link). The result is
+stored in `top_albums.tidal_album_id`; a failed lookup is not stored and is
+tried again on the next run.
+
 ## Publication rule
 
 MusicBrainz release-group IDs identify albums in the radar, but a listening

@@ -25,12 +25,21 @@ final class TidalImport
      */
     private function byBarcode(TidalLinkStore $store, string $id): ?array
     {
-        $editions = $store->barcodes($id);
-        if ($this->tidal === null || $editions === []) {
+        return self::matchBarcodes($this->tidal, $store->barcodes($id));
+    }
+
+    /**
+     * The rule of byBarcode() for any list of editions (also the top albums).
+     *
+     * @param list<array{barcode: string, release_mbid: string, tracks: int}> $editions
+     */
+    public static function matchBarcodes(?TidalClient $tidal, array $editions): ?array
+    {
+        if ($tidal === null || $editions === []) {
             return null;
         }
         try {
-            $albums = $this->tidal->albumsByBarcode(array_column($editions, 'barcode'));
+            $albums = $tidal->albumsByBarcode(array_column($editions, 'barcode'));
         } catch (Throwable) {
             return null;
         }

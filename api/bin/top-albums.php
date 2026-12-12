@@ -3,11 +3,11 @@
 declare(strict_types=1);
 
 /**
- * CLI: your most played albums on Last.fm (all time) as MusicBrainz
+ * CLI: your most played albums on Last.fm (the last 12 months) as MusicBrainz
  * albums/EPs, for the "Import top albums" workflow, which uploads the result
  * (POST /api/internal/top-albums adds the ones not stored yet).
  *
- *   php api/bin/top-albums.php [--limit=100] > top-albums.json
+ *   php api/bin/top-albums.php [--limit=250] > top-albums.json
  *
  * Up to 3 x limit Last.fm albums are looked at (singles and unknown albums are
  * skipped); one or two MusicBrainz searches per album (1 per second). Progress

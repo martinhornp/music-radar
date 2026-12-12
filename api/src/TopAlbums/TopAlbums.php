@@ -8,30 +8,37 @@ use InvalidArgumentException;
 use MusicRadar\Discovery\CandidateFinder;
 use MusicRadar\Feed\FeedBuilder;
 use MusicRadar\LastFm\LastFmClient;
+use MusicRadar\Links\TidalClient;
+use MusicRadar\Links\TidalImport;
+use MusicRadar\Links\TidalMatch;
 use MusicRadar\MusicBrainz\MusicBrainzClient;
 use MusicRadar\MusicBrainz\MusicBrainzException;
 use MusicRadar\Search\ReleaseSearch;
 use PDO;
 
 /**
- * Your most played albums on Last.fm (all time), to rate on the "Bedøm albums"
- * page. Imported by hand (the "Import top albums" workflow, top 100 or more):
+ * Your most played albums on Last.fm (the last 12 months; the first imports
+ * used all time), to rate on the "Bedøm albums" page. Imported by hand (the
+ * "Import top albums" workflow, top 250 by default):
  * resolve() runs on the GitHub runner, addMissing() stores the albums that are
  * not in the list yet - a later run (e.g. top 200, or after a MusicBrainz
  * error) only adds, it never changes or removes an album. Each album is a MusicBrainz release group - the same id as
  * everywhere else - so a rating is ordinary feedback the engine learns from,
  * also for albums far outside the 31-day window (entry() gives its snapshot).
+ * The same workflow looks up each album's TIDAL link once (findTidal()).
  */
 final class TopAlbums
 {
-    public const LIMIT = 100;   // default number of albums to resolve
+    public const LIMIT = 250;   // default number of albums to resolve
+    public const PERIOD = '12month'; // Last.fm period: the last 12 months
     public const MAX = 500;     // most albums one import may send
+    private const UUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
 
     private const SCHEMA = <<<'SQL'
         CREATE TABLE IF NOT EXISTS top_albums (
           id CHAR(36) NOT NULL PRIMARY KEY COMMENT 'MusicBrainz release-group id',
           position SMALLINT UNSIGNED NOT NULL COMMENT 'rank among your most played albums',
-          plays INT UNSIGNED NOT NULL COMMENT 'Last.fm plays, all time, at import',
+          plays INT UNSIGNED NOT NULL COMMENT 'Last.fm plays at import (last 12 months; all time for the first imports)',
           title VARCHAR(500) NOT NULL,
           type VARCHAR(8) NOT NULL,
           first_release_date VARCHAR(10) NOT NULL,
@@ -46,6 +53,9 @@ final class TopAlbums
     public function __construct(private readonly PDO $db)
     {
         $this->db->exec(self::SCHEMA);
+        // The TIDAL link, looked up once by the workflow (null checked_at = not yet).
+        $this->db->exec('ALTER TABLE top_albums ADD COLUMN IF NOT EXISTS tidal_album_id VARCHAR(20) NULL,
+            ADD COLUMN IF NOT EXISTS tidal_checked_at DATETIME NULL');
     }
 
     public function count(): int
@@ -89,6 +99,79 @@ final class TopAlbums
         return $added;
     }
 
+    /**
+     * Albums whose TIDAL link was never looked up, most played first.
+     *
+     * @return list<array{id: string, title: string, type: string, first_release_date: string, artist_mbid: ?string}>
+     */
+    public function tidalUnchecked(): array
+    {
+        return $this->db->query('SELECT id, title, type, first_release_date, artist_mbid FROM top_albums
+            WHERE tidal_checked_at IS NULL ORDER BY plays DESC, position')->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Stores looked-up TIDAL links: the album id, or null when none was found
+     * (looked up once). An album whose lookup failed is not sent and stays
+     * unchecked, so the next run tries it again.
+     *
+     * @param list<mixed> $results [{id, album: ?string}]
+     * @throws InvalidArgumentException when an entry is invalid
+     * @return int albums updated
+     */
+    public function saveTidal(array $results, string $now): int
+    {
+        foreach ($results as $r) {
+            $album = is_array($r) ? ($r['album'] ?? null) : null;
+            if (!is_array($r) || !is_string($r['id'] ?? null) || !preg_match(self::UUID, $r['id'])
+                || !($album === null || (is_string($album) && TidalMatch::albumId('https://tidal.com/album/' . $album) !== null))) {
+                throw new InvalidArgumentException('Invalid TIDAL result');
+            }
+        }
+        $update = $this->db->prepare('UPDATE top_albums SET tidal_album_id = ?, tidal_checked_at = ? WHERE id = ?');
+        $updated = 0;
+        $this->db->beginTransaction();
+        try {
+            foreach ($results as $r) {
+                $update->execute([$r['album'] ?? null, date('Y-m-d H:i:s', strtotime($now)), $r['id']]);
+                $updated += $update->rowCount();
+            }
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+        return $updated;
+    }
+
+    /**
+     * The album's TIDAL album id with the daily import's rules: a barcode of a
+     * digital edition on TIDAL with the same number of tracks first, then the
+     * MusicBrainz relation (TidalMatch). '' = no link found, null = the lookup
+     * failed (not stored, tried again next run). Runs on the GitHub runner.
+     *
+     * @param array{id: string, title: string, type: string, first_release_date: string, artist_mbid: ?string} $album
+     */
+    public static function findTidal(MusicBrainzClient $mb, ?TidalClient $tidal, array $album): ?string
+    {
+        try {
+            $response = $mb->releaseEditions($album['id']);
+        } catch (MusicBrainzException) {
+            return null;
+        }
+        $editions = [];
+        foreach ($response['releases'] ?? [] as $r) {
+            $tracks = (int) array_sum(array_column($r['media'] ?? [], 'track-count'));
+            $formats = array_unique(array_map(static fn ($m) => $m['format'] ?? '', $r['media'] ?? []));
+            if ($tracks > 0 && $formats === ['Digital Media'] && preg_match('/^\d{8,14}$/', (string) ($r['barcode'] ?? ''))) {
+                $editions[] = ['barcode' => (string) $r['barcode'], 'release_mbid' => (string) ($r['id'] ?? ''), 'tracks' => $tracks];
+            }
+        }
+        $match = TidalImport::matchBarcodes($tidal, $editions)
+            ?? TidalMatch::assess($album, [['mbid' => (string) ($album['artist_mbid'] ?? '')]], $response);
+        return $match['status'] === 'verified' ? $match['album'] : '';
+    }
+
     /** @return list<array{plays: int, release: array<string, mixed>}> most played first */
     public function all(): array
     {
@@ -113,13 +196,15 @@ final class TopAlbums
             'artist' => ['name' => $row['artist_name'], 'mbid' => $row['artist_mbid']], 'genre_tags' => $tags, 'facts' => [['source' => 'musicbrainz']],
         ];
         $pick = ['type' => 'none', 'angle' => null, 'origin' => 'discovery', 'data_quality' => $tags !== [] ? 'good' : 'limited'];
-        return FeedBuilder::entry($pick, 0, $release, ReleaseSearch::family($tags), []);
+        $entry = FeedBuilder::entry($pick, 0, $release, ReleaseSearch::family($tags), []);
+        $entry['tidalAlbumId'] = $row['tidal_album_id'] ?? null;
+        return $entry;
     }
 
     /** @return array{id: string, plays: int, title: string, type: string, first_release_date: string, artist_name: string, artist_mbid: ?string, tags: list<string>} */
     private static function validate(mixed $a): array
     {
-        $uuid = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
+        $uuid = self::UUID;
         $text = static fn ($v) => is_string($v) && trim($v) !== '' && mb_strlen($v) <= 500;
         if (!is_array($a) || !is_string($a['id'] ?? null) || !preg_match($uuid, $a['id']) || !is_int($a['plays'] ?? null) || $a['plays'] < 0
             || !$text($a['title'] ?? null) || !$text($a['artist_name'] ?? null) || !in_array($a['type'] ?? null, ['Album', 'EP'], true)
@@ -145,7 +230,7 @@ final class TopAlbums
         $limit = max(1, min($limit, self::MAX));
         $out = [];
         // Room for the singles and unknown albums that are skipped.
-        foreach ($lastfm->userTopAlbums($user, 'overall', min(1000, $limit * 3)) as $album) {
+        foreach ($lastfm->userTopAlbums($user, self::PERIOD, min(1000, $limit * 3)) as $album) {
             if (count($out) >= $limit) {
                 break;
             }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Cover } from '../components/Cover.tsx'
 import { StarInput } from '../components/StarRating.tsx'
+import { TidalLink } from '../components/TidalLink.tsx'
 import type { TopAlbum } from '../data/types.ts'
 import { setPageTitle } from '../lib/app.ts'
 import { useAuth } from '../lib/auth.ts'
@@ -8,8 +9,8 @@ import { useFeedback } from '../lib/feedback.ts'
 import { ROUTES, navigate } from '../lib/router.ts'
 import { useTopAlbums } from '../lib/topAlbums.ts'
 
-// "Bedøm albums" - only when logged in. Your most played albums (imported once
-// from Last.fm) that you have not rated yet, most played first. A rating is
+// "Bedøm albums" - only when logged in. Your most played albums (imported by
+// hand from Last.fm, with a TIDAL link where one was found) that you have not rated yet, most played first. A rating is
 // ordinary feedback: the album leaves the list at once and the engine learns
 // from it at the next import. Ratings you already gave are never shown here.
 
@@ -72,6 +73,7 @@ function AlbumList({ albums }: { albums: TopAlbum[] }) {
                 <p className="rate-row__title">{release.title}</p>
                 <p className="rate-row__artist">{release.artist}</p>
                 <p className="rate-row__plays">{plays.toLocaleString('da-DK')} afspilninger</p>
+                <TidalLink release={release} />
               </div>
               <StarInput value={null} onChange={(s) => feedback.rate(release, s)} />
             </li>

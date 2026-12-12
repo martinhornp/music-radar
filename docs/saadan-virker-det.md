@@ -108,11 +108,16 @@ Plader bliver ofte registreret på MusicBrainz nogle dage for sent. Derfor:
 ### Bedøm albums (dine mest spillede albums)
 
 - Startes kun manuelt med workflowet "Import top albums". Du vælger antallet
-  (fx 100 eller 150).
-- Henter dine mest spillede albums fra Last.fm (hele tiden) og finder dem på
+  (standard 250).
+- Henter dine mest spillede albums fra Last.fm de sidste 12 måneder (de første
+  importer brugte hele tiden; de albums bliver på listen) og finder dem på
   MusicBrainz. Singler og albums, MusicBrainz ikke kender, springes over. Står
   der fx "(Deluxe)" i navnet, prøves der også uden.
 - En ny kørsel **tilføjer kun manglende albums** og ændrer aldrig dem, der er der.
+- Bagefter slås **TIDAL-linket** op én gang for hvert album på listen, der ikke er
+  slået op før (nye og gamle): først stregkoden hos TIDAL, så MusicBrainz, med
+  samme regler som i den daglige import. Linket vises som knap på siden. Et
+  opslag, der fejler, prøves igen ved næste kørsel.
 
 ---
 

@@ -1,16 +1,17 @@
-# Import of your most played albums on Last.fm (all time) for the "Bedøm
-# albums" page. Manual only; a new run (e.g. top 200, or after a MusicBrainz
-# error) only adds the albums that are not in the list yet.
+# Import of your most played albums on Last.fm (the last 12 months) for the
+# "Bedøm albums" page. Manual only; a new run only adds the albums that are not
+# in the list yet, then looks up the TIDAL link of every album never looked up.
 #
-# Needs the secrets IMPORT_TOKEN and LASTFM_API_KEY.
+# Needs the secrets IMPORT_TOKEN and LASTFM_API_KEY (TIDAL_CLIENT_ID and
+# TIDAL_CLIENT_SECRET for the barcode lookup; without them MusicBrainz only).
 name: Import top albums
 
 on:
   workflow_dispatch:
     inputs:
       limit:
-        description: 'How many of your most played albums (e.g. 100 or 200)'
-        default: '100'
+        description: 'How many of your most played albums of the last 12 months'
+        default: '250'
         required: true
 
 concurrency:
@@ -23,7 +24,7 @@ permissions:
 jobs:
   top-albums:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
         with:
@@ -41,6 +42,8 @@ jobs:
         env:
           IMPORT_TOKEN: ${{ secrets.IMPORT_TOKEN }}
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          TIDAL_CLIENT_ID: ${{ secrets.TIDAL_CLIENT_ID }}
+          TIDAL_CLIENT_SECRET: ${{ secrets.TIDAL_CLIENT_SECRET }}
           SITE_URL: ${{ vars.SITE_URL || 'https://musik.hornpedersen.dk' }}
           LIMIT: ${{ inputs.limit }}
         run: |

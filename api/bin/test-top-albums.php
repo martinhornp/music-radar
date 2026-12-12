@@ -17,6 +17,7 @@ use MusicRadar\Feedback\FeedbackSet;
 use MusicRadar\Feedback\Schema;
 use MusicRadar\Http\Request;
 use MusicRadar\LastFm\LastFmClient;
+use MusicRadar\Links\TidalClient;
 use MusicRadar\MusicBrainz\MusicBrainzClient;
 use MusicRadar\TopAlbums\TopAlbums;
 
@@ -111,6 +112,44 @@ $repo->apply($uuid(1), FeedbackChange::fromInput(['rating' => 5]), $entry);
 $engine = FeedbackSet::fromRepository($repo)->forEngine();
 check('a rating is ordinary feedback the engine learns from (artist and tags)', ($engine['ratings'][0]['stars'] ?? null) === 5
     && $engine['ratings'][0]['artist_mbid'] === $artistId && $engine['ratings'][0]['tags'] !== [], json_encode($engine));
+
+echo "Last 12 months and TIDAL links\n";
+$lfmUrl = '';
+$lfm12 = new LastFmClient(str_repeat('ab', 16), 10, static function (string $url) use (&$lfmUrl, $lastfmAlbums): array {
+    $lfmUrl = $url;
+    return [200, json_encode(['topalbums' => ['album' => $lastfmAlbums]]), ''];
+});
+TopAlbums::resolve($lfm12, $mb, 'me', static fn () => null, 1);
+check('the import asks Last.fm for the last 12 months', str_contains($lfmUrl, 'period=12month'), $lfmUrl);
+check('every album starts without a TIDAL lookup', array_column($top->tidalUnchecked(), 'id') === [$uuid(1), $uuid(2)]);
+$edition = static fn (array $extra) => $extra + ['id' => 'cccccccc-0000-0000-0000-000000000001', 'status' => 'Official', 'title' => 'Cruel World',
+    'media' => [['format' => 'Digital Media', 'track-count' => 10]], 'artist-credit' => [['artist' => ['id' => $artistId]]], 'relations' => []];
+$editionsMb = static fn (array $releases, int $status = 200) => new MusicBrainzClient(null, 0, 15, 1,
+    static fn (string $url): array => [$status, json_encode(['release-count' => count($releases), 'releases' => $releases]), '']);
+$tidalApi = static fn (int $tracks) => new TidalClient('id', 'secret', transport: static fn (string $url): array => str_contains($url, '/oauth2/token')
+    ? [200, json_encode(['access_token' => 't', 'expires_in' => 14400])]
+    : [200, json_encode(['data' => [['id' => '9001', 'attributes' => ['barcodeId' => '0000000000017', 'numberOfItems' => $tracks]]]])]);
+$stored = $top->tidalUnchecked()[0];
+$relation = ['relations' => [['type' => 'streaming', 'url' => ['resource' => 'https://tidal.com/album/555']]]];
+check('a TIDAL relation on MusicBrainz gives the link (same rules as the daily import)',
+    TopAlbums::findTidal($editionsMb([$edition($relation)]), null, $stored) === '555');
+check('a barcode on TIDAL with the same number of tracks gives the link',
+    TopAlbums::findTidal($editionsMb([$edition(['barcode' => '0000000000017'])]), $tidalApi(10), $stored) === '9001');
+check('another number of tracks and no relation: no link',
+    TopAlbums::findTidal($editionsMb([$edition(['barcode' => '0000000000017'])]), $tidalApi(12), $stored) === '');
+check('a failed lookup is not a result (tried again next run)', TopAlbums::findTidal($editionsMb([], 500), null, $stored) === null);
+check('links are stored, "none found" too', $top->saveTidal([['id' => $uuid(1), 'album' => '555'], ['id' => $uuid(2), 'album' => null]], date(DATE_ATOM)) === 2
+    && $top->tidalUnchecked() === []);
+$list = json_decode(json_encode((new TopAlbumsController(static fn () => $pdo))->index(new Request('GET', '/top-albums'))->data), true);
+check('the "Bedøm albums" list carries the TIDAL link', $list['albums'][0]['release']['tidalAlbumId'] === '555'
+    && $list['albums'][1]['release']['tidalAlbumId'] === null, json_encode(array_column(array_column($list['albums'], 'release'), 'tidalAlbumId')));
+$bad = null;
+try {
+    $top->saveTidal([['id' => $uuid(1), 'album' => 'https://evil.example']], date(DATE_ATOM));
+} catch (InvalidArgumentException $e) {
+    $bad = $e;
+}
+check('an invalid TIDAL id is refused', $bad !== null && $top->entry($uuid(1))['tidalAlbumId'] === '555');
 
 echo $failures === 0 ? "All tests passed.\n" : "$failures test(s) FAILED.\n";
 exit($failures === 0 ? 0 : 1);

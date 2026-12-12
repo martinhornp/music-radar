@@ -88,4 +88,6 @@ return static function (Router $router, array $config): void {
     $router->post('/internal/migrate', [$internal, 'migrate']);
     $router->post('/internal/init-login', [$internal, 'initLogin']);
     $router->post('/internal/top-albums', [$internal, 'saveTopAlbums']);
+    $router->get('/internal/top-albums/tidal', [$internal, 'topAlbumsTidal']);
+    $router->post('/internal/top-albums/tidal', [$internal, 'saveTopAlbumsTidal']);
 };

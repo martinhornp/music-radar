@@ -105,7 +105,7 @@ export const SEARCH_STATUS_LABELS: Record<SearchStatus, string> = {
 
 /** One of your most played albums (GET /api/top-albums) */
 export interface TopAlbum {
-  /** Last.fm plays, all time, at the one-time import */
+  /** Last.fm plays at import (last 12 months; all time for the first imports) */
   plays: number
   release: Release
 }

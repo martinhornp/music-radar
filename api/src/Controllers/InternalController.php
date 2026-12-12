@@ -41,6 +41,8 @@ use Throwable;
  *   POST /api/internal/migrate   copy discovery data / profile / feed (whitelisted tables)
  *   POST /api/internal/init-login  create the one login user - only while none exists
  *   POST /api/internal/top-albums  add your most played albums that are not stored yet
+ *   GET  /api/internal/top-albums/tidal  top albums whose TIDAL link was never looked up
+ *   POST /api/internal/top-albums/tidal  store looked-up TIDAL links of top albums
  *
  * Every call needs the secret token in the X-Import-Token header (never in
  * the URL, so it is not in access logs). Without a configured token, or with
@@ -214,6 +216,29 @@ final class InternalController
                 return Response::error($e->getMessage(), 400);
             }
             return Response::json(['saved' => true, 'added' => $added, 'total' => $top->count()]);
+        });
+    }
+
+    /** {"albums": [...]} the top albums whose TIDAL link was never looked up. */
+    public function topAlbumsTidal(Request $request): Response
+    {
+        return $this->guarded($request, fn (): Response => Response::json(['albums' => (new TopAlbums(($this->db)()))->tidalUnchecked()]));
+    }
+
+    /** {"results": [{id, album}]} stores the TIDAL links the workflow looked up (album null = none found). */
+    public function saveTopAlbumsTidal(Request $request): Response
+    {
+        return $this->guarded($request, function () use ($request): Response {
+            $results = json_decode($request->body, true)['results'] ?? null;
+            if (!is_array($results) || !array_is_list($results)) {
+                return Response::error('Not a result list', 400);
+            }
+            try {
+                $updated = (new TopAlbums(($this->db)()))->saveTidal($results, date(DATE_ATOM));
+            } catch (InvalidArgumentException $e) {
+                return Response::error($e->getMessage(), 400);
+            }
+            return Response::json(['saved' => true, 'updated' => $updated]);
         });
     }
 
