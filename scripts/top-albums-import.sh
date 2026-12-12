@@ -24,13 +24,16 @@ chmod 700 "$work"
 trap 'rm -rf "$work"' EXIT
 
 php api/bin/top-albums.php --limit="$LIMIT" > "$work/albums.json"
-php -r '
-$n = count(json_decode(file_get_contents($argv[1]), true)["albums"] ?? []);
-if ($n < $argv[2] / 2) { fwrite(STDERR, "Only $n albums found - looks wrong, not uploading\n"); exit(1); }
-' "$work/albums.json" "$LIMIT"
-curl -sS -f -X POST -H "X-Import-Token: $IMPORT_TOKEN" -H 'Content-Type: application/json' \
-  --data-binary "@$work/albums.json" "$SITE/api/internal/top-albums"
-echo
+# Whatever was found is uploaded, also a short list (e.g. when MusicBrainz is
+# overloaded): the server only adds albums, so the next run adds the rest.
+found="$(php -r 'echo count(json_decode(file_get_contents($argv[1]), true)["albums"] ?? []);' "$work/albums.json")"
+if [ "$found" -gt 0 ]; then
+  curl -sS -f -X POST -H "X-Import-Token: $IMPORT_TOKEN" -H 'Content-Type: application/json' \
+    --data-binary "@$work/albums.json" "$SITE/api/internal/top-albums"
+  echo
+else
+  echo "No albums found this time (MusicBrainz?) - nothing to add"
+fi
 
 # TIDAL links (nc= bypasses the site's cache).
 curl -sS -f -H "X-Import-Token: $IMPORT_TOKEN" "$SITE/api/internal/top-albums/tidal?nc=$(date +%s)" > "$work/unchecked.json"
