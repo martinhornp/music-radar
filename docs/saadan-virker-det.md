@@ -114,10 +114,15 @@ Plader bliver ofte registreret på MusicBrainz nogle dage for sent. Derfor:
   MusicBrainz. Singler og albums, MusicBrainz ikke kender, springes over. Står
   der fx "(Deluxe)" i navnet, prøves der også uden.
 - En ny kørsel **tilføjer kun manglende albums** og ændrer aldrig dem, der er der.
+- Albums søges 20 ad gangen på MusicBrainz; albums, der allerede er på listen,
+  søges ikke igen.
 - Bagefter slås **TIDAL-linket** op én gang for hvert album på listen, der ikke er
   slået op før (nye og gamle): først stregkoden hos TIDAL, så MusicBrainz, med
   samme regler som i den daglige import. Linket vises som knap på siden. Et
   opslag, der fejler, prøves igen ved næste kørsel.
+- **Tidsgrænser:** albumsøgningen stopper efter højst 40 minutter og gemmer
+  straks det fundne; TIDAL-opslagene stopper ved minut 80 og gemmes. Resten
+  tages ved næste kørsel.
 
 ---
 

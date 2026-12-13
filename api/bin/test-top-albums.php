@@ -122,22 +122,78 @@ $lfm12 = new LastFmClient(str_repeat('ab', 16), 10, static function (string $url
 TopAlbums::resolve($lfm12, $mb, 'me', static fn () => null, 1);
 check('the import asks Last.fm for the last 12 months', str_contains($lfmUrl, 'period=12month'), $lfmUrl);
 check('every album starts without a TIDAL lookup', array_column($top->tidalUnchecked(), 'id') === [$uuid(1), $uuid(2)]);
+echo "Search in batches, never again for stored albums, within a deadline\n";
+$searches = [];
+$batchMb = new MusicBrainzClient(null, 0, 15, 1, static function (string $url) use (&$searches, $group, $uuid): array {
+    parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
+    $query = (string) ($q['query'] ?? '');
+    $searches[] = $query;
+    $hits = [];
+    if (str_contains($query, 'releasegroup:"Cruel World"')) {
+        $hits[] = $group($uuid(1), 'Cruel World', [['name' => 'pop', 'count' => 1]]);
+    }
+    if (str_contains($query, 'releasegroup:"Old Record"')) {
+        $hits[] = $group($uuid(2), 'Old Record', [['name' => 'rock', 'count' => 1]]);
+    }
+    return [200, json_encode(['count' => count($hits), 'release-groups' => $hits]), ''];
+});
+$found = TopAlbums::resolve($lfm, $batchMb, 'me', static fn () => null);
+check('one search for the whole batch, a single search only for the album without a match (2, not 5)',
+    count($searches) === 2 && str_contains($searches[1], 'releasegroup:"A Single"') && !str_contains($searches[1], 'Cruel World'), json_encode($searches));
+check('...with the same albums as one by one (edition dropped, two spellings counted once)',
+    array_column($found, 'id') === [$uuid(1), $uuid(2)] && $found[0]['plays'] === 950, json_encode($found));
+$searches = [];
+$stored = [['id' => $uuid(1), 'title' => 'Cruel World', 'artist_name' => 'Holly Humberstone']];
+$found = TopAlbums::resolve($lfm, $batchMb, 'me', static fn () => null, 10, $stored);
+check('an album already stored is not searched and not sent again', array_column($found, 'id') === [$uuid(2)]
+    && !str_contains(implode(' ', $searches), 'Cruel World"') , json_encode($searches));
+check('...but it counts towards the top N', TopAlbums::resolve($lfm, $batchMb, 'me', static fn () => null, 1, $stored) === []);
+$searches = [];
+$lines = [];
+$found = TopAlbums::resolve($lfm, $batchMb, 'me', static function (string $m) use (&$lines): void {
+    $lines[] = $m;
+}, 10, [], time() - 1);
+check('at the deadline it stops searching and returns what it has', $found === [] && $searches === []
+    && str_contains(implode(' ', $lines), 'Time is up'), json_encode($lines));
+
+echo "TIDAL links: barcodes for many albums at once, single lookups only for the rest\n";
+$albums = $top->tidalUnchecked();
+$mbCalls = [];
+$fakeMb = static function (array $search, array $browse, int $status = 200) use (&$mbCalls): MusicBrainzClient {
+    return new MusicBrainzClient(null, 0, 15, 1, static function (string $url) use ($search, $browse, $status, &$mbCalls): array {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
+        $mbCalls[] = isset($q['query']) ? 'search' : 'lookup';
+        if ($status !== 200) {
+            return [$status, '{}', ''];
+        }
+        return isset($q['query']) ? [200, json_encode(['count' => count($search), 'releases' => $search]), '']
+            : [200, json_encode(['release-count' => count($browse), 'releases' => $browse]), ''];
+    });
+};
 $edition = static fn (array $extra) => $extra + ['id' => 'cccccccc-0000-0000-0000-000000000001', 'status' => 'Official', 'title' => 'Cruel World',
     'media' => [['format' => 'Digital Media', 'track-count' => 10]], 'artist-credit' => [['artist' => ['id' => $artistId]]], 'relations' => []];
-$editionsMb = static fn (array $releases, int $status = 200) => new MusicBrainzClient(null, 0, 15, 1,
-    static fn (string $url): array => [$status, json_encode(['release-count' => count($releases), 'releases' => $releases]), '']);
+$withBarcode = [['id' => 'cccccccc-0000-0000-0000-000000000001', 'release-group' => ['id' => $uuid(1)], 'barcode' => '0000000000017', 'track-count' => 10]];
+$relation = [$edition(['relations' => [['type' => 'streaming', 'url' => ['resource' => 'https://tidal.com/album/555']]]])];
 $tidalApi = static fn (int $tracks) => new TidalClient('id', 'secret', transport: static fn (string $url): array => str_contains($url, '/oauth2/token')
     ? [200, json_encode(['access_token' => 't', 'expires_in' => 14400])]
     : [200, json_encode(['data' => [['id' => '9001', 'attributes' => ['barcodeId' => '0000000000017', 'numberOfItems' => $tracks]]]])]);
-$stored = $top->tidalUnchecked()[0];
-$relation = ['relations' => [['type' => 'streaming', 'url' => ['resource' => 'https://tidal.com/album/555']]]];
-check('a TIDAL relation on MusicBrainz gives the link (same rules as the daily import)',
-    TopAlbums::findTidal($editionsMb([$edition($relation)]), null, $stored) === '555');
-check('a barcode on TIDAL with the same number of tracks gives the link',
-    TopAlbums::findTidal($editionsMb([$edition(['barcode' => '0000000000017'])]), $tidalApi(10), $stored) === '9001');
-check('another number of tracks and no relation: no link',
-    TopAlbums::findTidal($editionsMb([$edition(['barcode' => '0000000000017'])]), $tidalApi(12), $stored) === '');
-check('a failed lookup is not a result (tried again next run)', TopAlbums::findTidal($editionsMb([], 500), null, $stored) === null);
+$links = static fn (array $results) => array_column($results, 'album', 'id');
+$quiet = static fn () => null;
+$r = TopAlbums::tidalLinks($fakeMb($withBarcode, $relation), $tidalApi(10), $albums, null, $quiet);
+check('a barcode on TIDAL with the same number of tracks gives the link; one search for both albums, a lookup only for the other',
+    $links($r) === [$uuid(1) => '9001', $uuid(2) => null] && $mbCalls === ['search', 'lookup'], json_encode([$r, $mbCalls]));
+$mbCalls = [];
+$r = TopAlbums::tidalLinks($fakeMb($withBarcode, $relation), $tidalApi(12), $albums, null, $quiet);
+check('another number of tracks: the TIDAL relation on MusicBrainz decides (same rules as the daily import)',
+    $links($r) === [$uuid(1) => '555', $uuid(2) => null] && $mbCalls === ['search', 'lookup', 'lookup'], json_encode([$r, $mbCalls]));
+$mbCalls = [];
+$r = TopAlbums::tidalLinks($fakeMb([], $relation), null, $albums, null, $quiet);
+check('without TIDAL credentials: MusicBrainz relations only', $links($r) === [$uuid(1) => '555', $uuid(2) => null] && $mbCalls === ['lookup', 'lookup']);
+$r = TopAlbums::tidalLinks($fakeMb([], [], 500), $tidalApi(10), $albums, null, $quiet);
+check('a failed lookup is not a result (tried again next run)', $r === []);
+$mbCalls = [];
+$r = TopAlbums::tidalLinks($fakeMb($withBarcode, $relation), $tidalApi(10), $albums, time() - 1, $quiet);
+check('at the deadline it stops and returns what it has', $r === [] && $mbCalls === []);
 check('links are stored, "none found" too', $top->saveTidal([['id' => $uuid(1), 'album' => '555'], ['id' => $uuid(2), 'album' => null]], date(DATE_ATOM)) === 2
     && $top->tidalUnchecked() === []);
 $list = json_decode(json_encode((new TopAlbumsController(static fn () => $pdo))->index(new Request('GET', '/top-albums'))->data), true);

@@ -27,10 +27,13 @@ same track count as the MusicBrainz edition.
 
 Albums of the "Bedøm albums" list are mostly not in `releases`, so they are
 not in the queue. The "Import top albums" workflow looks up each album once
-on the GitHub runner (`TopAlbums::findTidal`, `api/bin/top-albums-tidal.php`):
-the barcodes of its digital editions on TIDAL first (`TidalImport::matchBarcodes`),
-then the MusicBrainz relation (`TidalMatch::assess`, with the album's first
-artist as credit, so a collaboration stays without a link). The result is
+on the GitHub runner (`TopAlbums::tidalLinks`, `api/bin/top-albums-tidal.php`):
+one MusicBrainz release search per 25 albums finds the barcodes of their
+digital editions, which are looked up on TIDAL (`TidalImport::matchBarcodes`);
+only the albums still without a link get the single MusicBrainz lookup of the
+relation (`TidalMatch::assess`, with the album's first artist as credit, so a
+collaboration stays without a link). It stops at a deadline (minute 80 of the
+workflow) and stores what it has. The result is
 stored in `top_albums.tidal_album_id`; a failed lookup is not stored and is
 tried again on the next run.
 

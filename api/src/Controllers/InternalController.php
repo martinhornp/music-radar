@@ -41,6 +41,7 @@ use Throwable;
  *   POST /api/internal/migrate   copy discovery data / profile / feed (whitelisted tables)
  *   POST /api/internal/init-login  create the one login user - only while none exists
  *   POST /api/internal/top-albums  add your most played albums that are not stored yet
+ *   GET  /api/internal/top-albums  the stored top albums (id, title, artist), not searched again
  *   GET  /api/internal/top-albums/tidal  top albums whose TIDAL link was never looked up
  *   POST /api/internal/top-albums/tidal  store looked-up TIDAL links of top albums
  *
@@ -217,6 +218,12 @@ final class InternalController
             }
             return Response::json(['saved' => true, 'added' => $added, 'total' => $top->count()]);
         });
+    }
+
+    /** {"albums": [...]} every stored top album (id, title, artist): the import does not search them again. */
+    public function knownTopAlbums(Request $request): Response
+    {
+        return $this->guarded($request, fn (): Response => Response::json(['albums' => (new TopAlbums(($this->db)()))->known()]));
     }
 
     /** {"albums": [...]} the top albums whose TIDAL link was never looked up. */

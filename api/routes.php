@@ -87,6 +87,7 @@ return static function (Router $router, array $config): void {
     $router->post('/internal/library', [$internal, 'saveLibrary']);
     $router->post('/internal/migrate', [$internal, 'migrate']);
     $router->post('/internal/init-login', [$internal, 'initLogin']);
+    $router->get('/internal/top-albums', [$internal, 'knownTopAlbums']);
     $router->post('/internal/top-albums', [$internal, 'saveTopAlbums']);
     $router->get('/internal/top-albums/tidal', [$internal, 'topAlbumsTidal']);
     $router->post('/internal/top-albums/tidal', [$internal, 'saveTopAlbumsTidal']);

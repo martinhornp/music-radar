@@ -23,7 +23,13 @@ work="$(mktemp -d)"
 chmod 700 "$work"
 trap 'rm -rf "$work"' EXIT
 
-php api/bin/top-albums.php --limit="$LIMIT" > "$work/albums.json"
+# Fixed time limits inside the workflow's 90 minutes: the album search stops
+# after 40 minutes and its result is uploaded at once; the TIDAL lookups stop at
+# minute 80 and are uploaded. GitHub never stops a step halfway, nothing found
+# is lost, and the next run continues where this one stopped.
+start=$(date +%s)
+curl -sS -f -H "X-Import-Token: $IMPORT_TOKEN" "$SITE/api/internal/top-albums?nc=$start" > "$work/known.json"
+php api/bin/top-albums.php --limit="$LIMIT" --known="$work/known.json" --deadline=$((start + 40 * 60)) > "$work/albums.json"
 # Whatever was found is uploaded, also a short list (e.g. when MusicBrainz is
 # overloaded): the server only adds albums, so the next run adds the rest.
 found="$(php -r 'echo count(json_decode(file_get_contents($argv[1]), true)["albums"] ?? []);' "$work/albums.json")"
@@ -37,7 +43,7 @@ fi
 
 # TIDAL links (nc= bypasses the site's cache).
 curl -sS -f -H "X-Import-Token: $IMPORT_TOKEN" "$SITE/api/internal/top-albums/tidal?nc=$(date +%s)" > "$work/unchecked.json"
-php api/bin/top-albums-tidal.php < "$work/unchecked.json" > "$work/tidal.json"
+php api/bin/top-albums-tidal.php --deadline=$((start + 80 * 60)) < "$work/unchecked.json" > "$work/tidal.json"
 curl -sS -f -X POST -H "X-Import-Token: $IMPORT_TOKEN" -H 'Content-Type: application/json' \
   --data-binary "@$work/tidal.json" "$SITE/api/internal/top-albums/tidal"
 echo
